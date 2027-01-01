@@ -17,7 +17,7 @@ if [ -z "$CACHED_COMMIT_REF" ] || [ "$CACHED_COMMIT_REF" = "$COMMIT_REF" ]; then
 fi
 
 git diff --quiet "$CACHED_COMMIT_REF" "$COMMIT_REF" -- \
-  index.html class.html class.webmanifest k.html w.html q.html 404.html push-sw.js kit-sw.js manifest.webmanifest icons core features styles netlify netlify.toml package.json package-lock.json .nvmrc scripts/netlify-ignore.sh
+  index.html student.html student.webmanifest parent.html parent.webmanifest k.html w.html v.html q.html 404.html push-sw.js kit-sw.js manifest.webmanifest icons core features styles netlify netlify.toml data package.json package-lock.json .nvmrc scripts/netlify-ignore.sh
 status=$?
 
 if [ "$status" -eq 0 ]; then

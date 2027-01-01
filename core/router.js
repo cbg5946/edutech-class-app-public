@@ -1,6 +1,6 @@
 // 해시 주소(#/home 등) → 화면. 화면 함수는 (el, params, ctx)를 받고 정리 함수를 돌려줄 수 있다.
 // 접근 막기는 안내용이다. 실제 보호는 firestore.rules가 한다.
-import { track, setRetry } from './errors.js';
+import { track, setRetry, reportError } from './errors.js';
 import { clearDirty, isDirty, confirmLeave } from './dirty.js';
 
 const routes = [];   // { pattern: RegExp, keys, render, roles }
@@ -119,8 +119,36 @@ export async function render() {
   crumbOff = crumbs?.off || null;
   el.replaceChildren(...(crumbs ? [crumbs.el] : []), view);
   document.body.dataset.route = path.split('/')[1] || '';
-  const result = await r.render(view, params, ctx);
+  let result;
+  try { result = await r.render(view, params, ctx); } catch (e) {
+    // 새 버전이 배포된 뒤 열어 둔 앱은 옛 파일과 새 파일이 섞여 화면 파일을 못 읽을 수 있다. 빈 화면 대신 안내와 새로 고침 버튼을 보인다(입력 중인 내용을 지울 수 있어 저절로 새로고침하지는 않는다).
+    if (my !== token) return;
+    reportError(e, '화면 열기');
+    if (!view.querySelector('#load-failed')) view.append(loadFailedCard());
+    return;
+  }
   if (typeof result !== 'function') return;
   if (my === token) cleanup = result;
   else result();   // 그리는 동안 다른 화면으로 넘어갔으면 바로 정리
+}
+
+/** 화면 파일을 읽다 실패한 오류인지: 옛 파일과 새 파일이 섞였거나 받지 못한 경우 */
+export function isStaleModuleError(e) {
+  const t = `${e?.name || ''} ${e?.message || ''}`;
+  return /dynamically imported module|Importing a module script failed|does not provide an export|Unexpected token 'export'|error loading dynamically/i.test(t) || (e?.name === 'SyntaxError' && /export|import/i.test(t));
+}
+
+function loadFailedCard() {
+  const card = document.createElement('section');
+  card.className = 'card';
+  card.id = 'load-failed';
+  const h2 = document.createElement('h2');
+  h2.textContent = '화면을 불러오지 못했습니다';
+  const p = document.createElement('p');
+  p.textContent = '새 버전이 나왔거나 인터넷이 불안정할 수 있습니다. 새로 고침을 눌러 주세요. 계속 안 되면 앱을 완전히 닫았다가 다시 여세요.';
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn primary'; b.textContent = '새로 고침';
+  b.onclick = () => location.reload();
+  card.append(h2, p, b);
+  return card;
 }

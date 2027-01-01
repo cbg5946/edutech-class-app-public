@@ -10,7 +10,7 @@ import { parentReportCard_teacher } from './parentreport.js';
 import { loadParentReports, saveParentReports, getExam, getExamKey, saveExamScope, loadExamData, writeExamResults, setReleased, openRedo, cancelRedo, patchExam, createTierExams, changedKeyCriteria, saveKeyCriteria } from './data.js';
 import { redoOf, effectiveAnswers, newRedo, cancelledRedo, pendingRedoIds, redoSummary, gradeAttempt, analyze, resultRows, studentView, examState, EXAM_STATE, LEVELS, VERDICTS, CHOICE_MARKS, COG, showCode, choiceLabel, tierGroups, tierTitle, itemGuide, TIERS, TIER_PLAN, USE, lessonStats, parentReportDraft, cleanParentReport, pageText, inScope, audStudents, examSteps } from './model.js';
 import { subnav } from './list.js';
-import { loadPacing, loadClassBooks, scopeEditor } from './scope.js';
+import { loadPacing, pacingNeeded, loadClassBooks, scopeEditor } from './scope.js';
 import { ask } from '../../core/ask.js';
 
 const pct = (x) => `${Math.round(x * 100)}%`;
@@ -28,7 +28,7 @@ export async function examResultsPage(el, { id }, ctx) {
     [ex, key, roster, data, reports] = await Promise.all([getExam(ctx, id), getExamKey(ctx, id), ctx.roster(), loadExamData(ctx, id), loadParentReports(ctx, id)]);
   }
   try { await load(); } catch (e) { return ctx.reportError(e, '응시 현황 불러오기'); }
-  pacing = await loadPacing();
+  pacing = await loadPacing(ctx);
   const classBooks = await loadClassBooks(ctx);
   if (!ex) { el.append(h('section', { class: 'card' }, h('h2', {}, '없는 시험입니다'), h('a', { href: '#/exam' }, '목록으로'))); return; }
   setTitle(`${ex.title} 분석`);
@@ -215,7 +215,7 @@ export async function examResultsPage(el, { id }, ctx) {
         }, 600);
       } });
     }
-    const pacingMsg = pacing ? '이 시험의 교과·학년을 알 수 없어 범위를 고를 수 없습니다.' : '교과 진도표를 읽지 못했습니다.';
+    const pacingMsg = pacing ? h('p', { class: 'muted small' }, '이 시험의 교과·학년을 알 수 없어 범위를 고를 수 없습니다.') : pacingNeeded(() => location.reload());
     const has = Object.keys(made).length > 0;
     const active = TIERS.filter((t) => groups[t].length);   // 학생이 없는 수준은 보이지도, 만들지도 않는다
     const guideOf = (t) => JSON.stringify(itemGuide(ex, key, c.list, { examTitles: titles, scope: picker?.scope(), only: t }), null, 2);
@@ -237,7 +237,7 @@ export async function examResultsPage(el, { id }, ctx) {
         h('button', { type: 'button', class: 'btn', id: 'ex-tier-make', onclick: (e) => makeTiers(e.currentTarget, groups, titles, has) }, has ? '수준별 시험 다시 만들기' : '수준별 시험 만들기')),
       h('details', { class: 'scope-wrap', id: 'ex-scope' }, h('summary', {}, '출제 범위(선택)'),
         h('p', { class: 'muted small' }, '고른 차시 안에서만 문항을 만들도록 지침에 넣습니다. 교과서 쪽수도 함께 들어가고, 고르면 이 시험에 저장됩니다.'),
-        picker ? picker.el : h('p', { class: 'muted small' }, pacingMsg)),
+        picker ? picker.el : pacingMsg),
       h('p', { class: 'muted small' }, '순서: ① 수준별 시험 만들기 → ② 수준마다 지침을 Claude 스킬에 넣어 문항 파일 만들기 → ③ 위 표의 시험 제목을 눌러 들어가 "문항 파일 가져오기" → ④ 그 화면에서 확인 후 공개. 지침에는 학생 번호·이름이 들어가지 않습니다.')],
       { key: `exr:${id}:tiers`, open: true, id: 'ex-tiers' });
   }

@@ -79,6 +79,11 @@ service cloud.firestore {
         && (!('shortcuts' in request.resource.data) || (request.resource.data.shortcuts is list && request.resource.data.shortcuts.size() <= 24));
     }
 
+    // ---------- 진도표 교사용 코드: 교사만 읽고 쓴다(서버 함수 /api/pacing이 Admin으로 확인, STAGE31) ----------
+    match /pacingCodes/{doc} {
+      allow read, write: if isTeacher();
+    }
+
     // ---------- 화면 잠금 설정: 교사 본인만 (PIN 원문은 저장하지 않고 해시만) ----------
     match /lockPrefs/{uid} {
       function isOwner() { return isTeacher() && request.auth.uid == uid; }
@@ -652,6 +657,40 @@ service cloud.firestore {
         allow create: if isWcGuest(wid) && wcWordOk(wid, wordId, request.resource.data);
         allow update: if false;
         allow delete: if wcOwner(wid);
+      }
+    }
+
+    // ---------- 빠른 투표 키트 ----------
+    // 교사: 내 투표만 읽고 status(open·closed·ended)만 고친다. 투표 만들기·끝내기·지우기, 참여 기록, 코드는 서버 함수(Admin)만 쓴다.
+    // 참여자(익명): role='pollguest', wid=투표 id. 내 투표 문서와 내 표만 읽고, 열려 있는 동안 표를 한 번만 낸다(문서 id = 내 uid, 고칠 수 없음).
+    // 이름·번호를 받지 않는다. 결과는 교사 화면에서만 본다.
+    function isPollGuest(wid) { return signedIn() && claim('role', '') == 'pollguest' && claim('wid', '') == wid; }
+    function pollSession(wid) { return get(/databases/$(database)/documents/pollSessions/$(wid)).data; }
+    function pollOwner(wid) { return isTeacher() && pollSession(wid).ownerUid == request.auth.uid; }
+    function pollVoteOk(wid, voteId, d) {
+      let s = pollSession(wid);
+      return d.keys().hasOnly(['choice', 'at'])
+        && voteId == request.auth.uid
+        && d.choice is int && d.choice >= 0 && d.choice < s.options.size()
+        && d.at == request.time
+        && s.status == 'open' && request.time < s.expiresAt;
+    }
+    match /pollSessions/{wid} {
+      allow get: if pollOwner(wid) || isPollGuest(wid);
+      allow list: if isTeacher() && resource.data.ownerUid == request.auth.uid;
+      allow update: if isTeacher() && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['open', 'closed']
+        && resource.data.status != 'ended';
+      match /members/{uid} {
+        allow read: if pollOwner(wid);
+      }
+      match /votes/{voteId} {
+        allow read: if pollOwner(wid);
+        allow get: if isPollGuest(wid) && request.auth.uid == voteId;
+        allow create: if isPollGuest(wid) && pollVoteOk(wid, voteId, request.resource.data);
+        allow update: if false;
+        allow delete: if pollOwner(wid);
       }
     }
 

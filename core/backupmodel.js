@@ -28,10 +28,10 @@ export const NEVER_BACKED_UP = {
   parentCodes: '학부모 코드(복원 뒤 다시 발급)', parentAccess: '학부모 코드(복원 뒤 다시 발급)', parentSecrets: '학부모 코드(복원 뒤 다시 발급)',
   consents: '보호자 동의 기록(동의는 보호자가 직접 다시 해야 합니다)',
   gate: '학생·학부모 접속 열기·닫기 설정(복원이 접속을 열지 않게 그대로 둡니다)',
-  lockPrefs: '화면 잠금 PIN', userPrefs: '즐겨찾기 키트',
+  lockPrefs: '화면 잠금 PIN', pacingCodes: '진도표 교사용 코드(비밀)', userPrefs: '즐겨찾기 키트',
   pushTokens: '푸시 알림 기기', pushDevices: '푸시 알림 기기', teacherPushTokens: '교사 푸시 알림 기기',
   studentSeen: '새 소식 읽음 표시', parentSeen: '새 소식 읽음 표시',
-  wcSessions: '진행 중인 워드클라우드 방', qzSessions: '진행 중인 퀴즈 대결 방',
+  wcSessions: '진행 중인 워드클라우드 방', qzSessions: '진행 중인 퀴즈 대결 방', pollSessions: '진행 중인 빠른 투표',
   mealCache: '급식 저장본(다시 불러옵니다)', aiUsage: 'AI 사용량 집계',
 };
 export const BACKUP_TOP = Object.keys(BACKUP_LABELS);

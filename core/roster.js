@@ -1,5 +1,5 @@
 // 학생 명단: students/{sid} = { number, gender, active }. 잠시 빼 둘 때는 비활성, 완전히 뺄 때는 삭제(계정도 지움).
-import { familyAddress, FAMILY_PATH } from './audience.js';
+import { appAddress, APP_PATH, APP_NAME } from './audience.js';
 import { qrSvg } from './qr.js';
 import { h, kids, setTitle, keepView } from './ui.js';
 import { rememberTeacher } from './offline.js';
@@ -180,24 +180,28 @@ export async function rosterPage(el, _p, ctx) {
       rows.length ? h('span', { class: 'muted' }, `활성 ${rows.filter((r) => r.active).length}명 / 전체 ${rows.length}명`) : null));
     if (!rows.length) return box.append(setupForm(), csvBar());
     box.append(h('p', { class: 'muted' }, '번호·성별만 저장합니다. 실명은 쓰지 마세요. 잠시 빼 둘 때는 "비활성"(학생 계정도 막힘), 전학 등으로 완전히 뺄 때는 "더보기"를 누르면 나오는 "삭제"(계정·비밀번호도 지움)를 씁니다.'));
-    box.append(h('div', { class: 'row account-bar', id: 'family-address' },
-      h('span', {}, '학생·학부모에게 나눠 줄 주소 ', h('b', {}, familyAddress())),
-      h('button', { type: 'button', class: 'btn', id: 'family-copy', onclick: async () => {
-        try { await navigator.clipboard.writeText(`${location.origin}${FAMILY_PATH}`); ctx.toast('주소를 복사했습니다.'); } catch { ctx.toast('복사하지 못했습니다. 주소를 직접 적어 주세요.', { type: 'warn' }); }
-      } }, '주소 복사'),
-      h('button', { type: 'button', class: 'btn', id: 'family-qr-btn', 'aria-expanded': 'false', onclick: (e) => {
-        const b = e.currentTarget, p = box.querySelector('#family-qr');
-        p.hidden = !p.hidden;
-        b.setAttribute('aria-expanded', String(!p.hidden));
-        b.textContent = p.hidden ? 'QR코드 보기' : 'QR코드 닫기';
-      } }, 'QR코드 보기'),
-      h('span', { class: 'muted small' }, '이 주소에는 선생님 로그인이 없습니다. 비밀번호·코드 카드에도 이 주소가 인쇄됩니다.')),
+    const copy = async (who) => {
+      try { await navigator.clipboard.writeText(`${location.origin}${APP_PATH[who]}`); ctx.toast(`${APP_NAME[who]} 앱 주소를 복사했습니다.`); } catch { ctx.toast('복사하지 못했습니다. 주소를 직접 적어 주세요.', { type: 'warn' }); }
+    };
+    box.append(h('div', { class: 'account-bar family-apps', id: 'family-address' },
+      ...['student', 'parent'].map((who) => h('div', { class: 'row', 'data-app-address': who },
+        h('span', {}, `${APP_NAME[who]}에게 나눠 줄 주소 `, h('b', {}, appAddress(who))),
+        h('button', { type: 'button', class: 'btn', 'data-copy': who, onclick: () => copy(who) }, '주소 복사'))),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'btn', id: 'family-qr-btn', 'aria-expanded': 'false', onclick: (e) => {
+          const b = e.currentTarget, p = box.querySelector('#family-qr');
+          p.hidden = !p.hidden;
+          b.setAttribute('aria-expanded', String(!p.hidden));
+          b.textContent = p.hidden ? 'QR코드 보기' : 'QR코드 닫기';
+        } }, 'QR코드 보기'),
+        h('span', { class: 'muted small' }, '학생 앱과 학부모 앱은 주소·설치 앱·로그인 창이 따로입니다. 비밀번호·코드 카드에도 각자의 주소가 인쇄됩니다.'))),
     h('div', { class: 'family-qr', id: 'family-qr', hidden: true },
-      h('div', { class: 'wc-qrwrap' }, qrSvg(`${location.origin}${FAMILY_PATH}`, '학생·학부모 앱 주소 QR 코드')),
-      h('div', {},
-        h('b', {}, '학생·학부모 앱 설치 QR코드'),
-        h('p', { class: 'muted' }, '휴대폰 카메라로 비추면 우리 반 주소가 열립니다. 열린 화면에서 "홈 화면에 추가"(아이폰) 또는 "앱 설치"(안드로이드)를 누르면 앱처럼 쓸 수 있습니다.'),
-        h('p', { class: 'muted small' }, `이 QR코드는 ${familyAddress()} 주소를 담고 있어, 선생님마다 다른 QR코드가 나옵니다. 화면을 투영하거나 캡처해 가정에 보내 주세요.`))));
+      ...['student', 'parent'].map((who) => h('div', { class: 'family-qr-one', 'data-qr': who },
+        h('div', { class: 'wc-qrwrap' }, qrSvg(`${location.origin}${APP_PATH[who]}`, `${APP_NAME[who]} 앱 주소 QR 코드`)),
+        h('div', {},
+          h('b', {}, `${APP_NAME[who]} 앱 설치 QR코드`),
+          h('p', { class: 'muted' }, '휴대폰 카메라로 비추면 열립니다. 열린 화면에서 "홈 화면에 추가"(아이폰) 또는 "앱 설치"(안드로이드)를 누르면 앱처럼 쓸 수 있습니다.'),
+          h('p', { class: 'muted small' }, `${appAddress(who)} 주소를 담고 있어, 선생님마다 다른 QR코드가 나옵니다. 화면을 투영하거나 캡처해 가정에 보내 주세요.`))))));
     const need = needsAccount(rows);
     const active = rows.filter((r) => r.active);
     box.append(h('div', { class: 'row account-bar' },
@@ -210,7 +214,7 @@ export async function rosterPage(el, _p, ctx) {
         issue(active, btn);
       } }, `전체 새로 발급 (${active.length}명)`) : null,
       rows.some((r) => r.account) ? h('button', { type: 'button', class: 'btn', id: 'view-pw', onclick: viewPasswords }, '비밀번호 보기') : null,
-      h('span', { class: 'muted small' }, '학생은 로그인 화면의 "학생"에서 번호와 비밀번호(숫자 6자리)로 들어옵니다.')));
+      h('span', { class: 'muted small' }, '학생은 학생 앱(/student)에서 번호와 비밀번호(숫자 6자리)로 들어옵니다.')));
     const noCode = active.filter((r) => !pcodes[r.sid]?.[1]);
     const guardians = parentCardList(active, pcodes).length;
     box.append(h('div', { class: 'row account-bar parent-bar' },
@@ -218,7 +222,7 @@ export async function rosterPage(el, _p, ctx) {
         : h('span', { class: 'muted small' }, '활성 학생 모두 학부모 코드가 있습니다.'),
       Object.keys(pcodes).length ? h('button', { type: 'button', class: 'btn', id: 'parent-view', onclick: parentView }, '학부모 코드 보기') : null,
       h('span', { class: 'muted small', id: 'parent-total' }, `학부모 ${guardians}명(코드 기준). `),
-      h('span', { class: 'muted small' }, '학부모는 로그인 화면의 "학부모"에서 코드로 들어옵니다. 아버지·어머니가 따로 들어오려면 "+ 보호자 2"로 코드를 하나 더 만드세요. 만료일은 설정에서 정합니다.')));
+      h('span', { class: 'muted small' }, '학부모는 학부모 앱(/parent)에서 코드로 들어옵니다. 아버지·어머니가 따로 들어오려면 "+ 보호자 2"로 코드를 하나 더 만드세요. 만료일은 설정에서 정합니다.')));
     pk.resetBoxes();
     const table = h('table', { class: 'roster people' },
       h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, '번호'), h('th', {}, '성별'), h('th', {}, '상태'), h('th', {}, '계정'), h('th', {}, '학부모'), h('th', {}, '마지막 접속'), h('th', {}, ''))),

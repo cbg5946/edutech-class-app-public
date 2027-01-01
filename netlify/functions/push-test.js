@@ -31,7 +31,7 @@ export default async (req) => {
     if (wait) await new Promise((r) => setTimeout(r, wait * 1000));
     const res = await getMessaging(adminApp()).sendEachForMulticast({
       tokens: docs.map((d) => d.data().token),
-      data: { title: '테스트 알림', body: '알림이 잘 옵니다. 누르면 우리 반 앱이 열립니다.', url: '/class#/parent', nid: 'test' },
+      data: { title: '테스트 알림', body: '알림이 잘 옵니다. 누르면 우리 반 앱이 열립니다.', url: '/parent#/parent', nid: 'test' },
       webpush: { headers: { TTL: '600', Urgency: 'high' } },
     });
     let dead = 0;

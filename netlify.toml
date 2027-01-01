@@ -1,6 +1,6 @@
 # 번들러 없음: 화면 파일만 _site로 복사해 공개한다(node_modules·tests·문서는 공개하지 않는다).
 [build]
-  command = "rm -rf _site && mkdir _site && cp -r index.html class.html class.webmanifest k.html w.html q.html 404.html push-sw.js kit-sw.js manifest.webmanifest icons core features styles _site/"
+  command = "rm -rf _site && mkdir _site && cp -r index.html student.html student.webmanifest parent.html parent.webmanifest k.html w.html v.html q.html 404.html push-sw.js kit-sw.js manifest.webmanifest icons core features styles _site/"
   publish = "_site"
   # 문서·테스트만 바뀐 커밋은 운영 배포를 건너뛰어 크레딧을 아낀다(scripts/netlify-ignore.sh 참고).
   ignore = "sh scripts/netlify-ignore.sh"
@@ -8,6 +8,8 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+  # 출판사 진도표(공개 폴더가 아님)를 /api/pacing 함수가 읽도록 함수 꾸러미에 넣는다(STAGE30)
+  included_files = ["data/pacing/*.json"]
 
 [[headers]]
   for = "/*"
@@ -17,16 +19,27 @@
     X-Frame-Options = "DENY"
     Permissions-Policy = "camera=(self), microphone=(), geolocation=()"
 
-# 학생·학부모 전용 주소(선생님 로그인 없음)
+# 학생 앱·학부모 앱 주소(각자 로그인만 있음)
 [[redirects]]
-  from = "/class"
-  to = "/class.html"
+  from = "/student"
+  to = "/student.html"
+  status = 200
+
+[[redirects]]
+  from = "/parent"
+  to = "/parent.html"
   status = 200
 
 # 워드클라우드 참여 주소: QR은 /w?c=123456
 [[redirects]]
   from = "/w"
   to = "/w.html"
+  status = 200
+
+# 빠른 투표 참여 주소: QR은 /v?c=123456
+[[redirects]]
+  from = "/v"
+  to = "/v.html"
   status = 200
 
 # 실시간 퀴즈 참여 주소: QR은 /q?c=123456
@@ -53,17 +66,31 @@
     Cache-Control = "no-cache"
 
 [[headers]]
-  for = "/class.webmanifest"
+  for = "/student.webmanifest"
   [headers.values]
     Content-Type = "application/manifest+json"
     Cache-Control = "no-cache"
 
 [[headers]]
-  for = "/class.html"
+  for = "/parent.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/student.html"
   [headers.values]
     Cache-Control = "no-cache"
 [[headers]]
-  for = "/class"
+  for = "/student"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/parent.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/parent"
   [headers.values]
     Cache-Control = "no-cache"
 

@@ -30,14 +30,14 @@ STAGE27.md
 STAGE28.md
 STAGE29.md
 STAGE3.md
+STAGE30.md
+STAGE31.md
 STAGE4.md
 STAGE5.md
 STAGE6.md
 STAGE7.md
 STAGE8.md
 STAGE9.md
-class.html
-class.webmanifest
 core/access.js
 core/accounts.js
 core/aigrade.js
@@ -119,6 +119,7 @@ core/settings.js
 core/setupguide.js
 core/setupmodel.js
 core/setuppage.js
+core/sfx.js
 core/shortcuts.js
 core/sidebar.js
 core/student.js
@@ -160,7 +161,7 @@ features/assessment/item-set-example.json
 features/assessment/list.js
 features/assessment/mis.js
 features/assessment/model.js
-features/assessment/pacing/index.json
+features/assessment/pacingshare.js
 features/assessment/parentreport.js
 features/assessment/parentview.js
 features/assessment/reqbox.js
@@ -197,6 +198,7 @@ features/diary/edit.js
 features/diary/model.js
 features/diary/view.js
 features/kits/draw.js
+features/kits/poll.js
 features/kits/prize.css
 features/kits/prize.js
 features/kits/quiz.js
@@ -218,6 +220,8 @@ features/pages/links.js
 features/photos/data.js
 features/photos/model.js
 features/photos/view.js
+features/poll/join.js
+features/poll/model.js
 features/quiz/editor.js
 features/quiz/gen.js
 features/quiz/join.js
@@ -230,6 +234,7 @@ features/survey/gate.js
 features/survey/graph.js
 features/survey/list.js
 features/survey/load.js
+features/survey/lvbadge.js
 features/survey/model.js
 features/survey/seatlink.js
 features/survey/settingsui.js
@@ -280,8 +285,11 @@ netlify/functions/material.js
 netlify/functions/neis.js
 netlify/functions/notice-file.js
 netlify/functions/notice-push.js
+netlify/functions/pacing.js
 netlify/functions/parent-code.js
 netlify/functions/parent-login.js
+netlify/functions/poll-join.js
+netlify/functions/poll-session.js
 netlify/functions/push-register.js
 netlify/functions/push-test.js
 netlify/functions/qz-join.js
@@ -295,10 +303,15 @@ netlify/functions/wc-join.js
 netlify/functions/wc-session.js
 package-lock.json
 package.json
+parent.html
+parent.webmanifest
 push-sw.js
 q.html
 scripts/netlify-ignore.sh
+student.html
+student.webmanifest
 styles/base.css
 styles/design.css
 styles/parent.css
+v.html
 w.html

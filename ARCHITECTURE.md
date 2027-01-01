@@ -31,7 +31,7 @@
 
 ```
 index.html                 진입점: 로그인 → 역할별 화면
-class.html                 학생·학부모 전용 진입점(/class). index.html과 같고 선생님 로그인만 없다. 설치 정보는 class.webmanifest
+student.html / parent.html 학생(/student)·학부모(/parent) 앱 진입점. index.html과 같고 로그인 창·설치 정보(student·parent.webmanifest)만 다르다
 INSTALL.md                 설치 안내서(클릭 순서)
 netlify.toml               화면 파일만 _site로 복사해 공개, 함수 폴더, 보안 헤더
 package.json               서버 함수용 의존성(firebase-admin)만
@@ -44,7 +44,7 @@ core/
   fb.js                    Firebase SDK(CDN)를 불러오는 유일한 파일. 버전은 여기만 고친다
   config.js                /api/config에서 Firebase 설정 받아 초기화
   pages.js                 로그인·권한 없음 화면
-  audience.js              학생·학부모 전용 주소로 열었는지(FAMILY), 나눠 줄 주소, 이 주소에서 쓸 역할(roleFor)
+  audience.js              어느 신분의 주소로 열었는지(AUDIENCE), 나눠 줄 주소, 이 주소에서 쓸 역할(roleFor)
   settings.js              설정(학급 이름·학년도, 학생 명단 `#/roster` 여는 곳) + 명단 CSV 내려받기
   auth.js                  로그인 3종, 역할(claim) 읽기
   router.js                탭 → 기능 화면 전환
@@ -232,7 +232,7 @@ export default {
 - 학생 로그인은 브라우저(탭)를 닫으면 풀린다(`browserSessionPersistence`). 교사는 유지.
 - 학생 화면: `#/me`(내 화면), `#/links`(공개했을 때만, 보기만·숨긴 링크 제외). 교사 주소를 넣으면 `#/me`로 보낸다. 교사가 링크 탭의 "학생에게 보이기"로 공개한다(`tabs/links`의 `roles`).
 - 학부모 코드(5단계): 헷갈리는 글자(0/O/1/I)를 뺀 영문·숫자 10자리. 로그인 확인용 해시는 `parentCodes`, 원문은 교사만 읽는 `parentSecrets/{sid}`(인쇄 카드를 다시 뽑으려고, 학생 비밀번호와 같은 방식)에 둔다. 재발급·폐기·만료되면 `parentAccess/{sid}.v`가 바뀌어 이미 로그인한 학부모도 규칙에서 바로 막힌다. 유효기간은 설정의 `parentExpiry`(없으면 다음 2월 말). 한 학생에 보호자 2명까지 코드를 따로 발급한다(보호자 2는 `{sid}_2`, 토큰에 `g:2`·관계 `rel`, [STAGE10.md](STAGE10.md)). 학부모는 브라우저를 닫아도 로그인이 유지된다. 실패 횟수 제한은 두지 않는다(약 50비트). 화면 `#/parent`: 번호만 표시, 공개된 성취 수준 + `parentVisible` 학습지의 돌려받은 결과(점수·문항별 피드백). 설계·결정: [STAGE5.md](STAGE5.md).
-- 전용 주소 `/class`(`class.html`): 같은 사이트·같은 배포에서 선생님 로그인을 뺀 화면이다. 교사로 로그인된 브라우저로 열어도 교사 화면은 열리지 않는다. 화면을 나눈 것일 뿐이고 자료 보호는 여전히 `firestore.rules`가 한다(원래 주소 `/`에는 선생님 탭이 그대로 있다).
+- 신분별 주소(`core/audience.js`, 각 html의 `app-audience`): 선생님 `/`(Google 로그인만), 학생 `/student`(번호·비밀번호만), 학부모 `/parent`(학부모 코드만). 로그인 창에는 그 신분의 로그인만 있고, 다른 신분으로 로그인된 기기에서는 화면이 열리지 않고 자기 앱 주소 안내(`#family-only`)만 나온다. 옛 공용 주소 `/class`는 없앴다(파일·주소 삭제). 전에 `/`로 설치한 학생·학부모 앱은 열면 안내가 나온다. 화면을 나눈 것일 뿐이고 자료 보호는 여전히 `firestore.rules`가 한다.
 - 역할 없는 Google 계정으로 로그인하면 아무것도 보이지 않는다(규칙에서 전부 거부).
 
 ## 7. 데이터 모델 (Firestore)
@@ -246,6 +246,7 @@ export default {
 | `lockPrefs/{교사 uid}` | `pinHash`(uid를 섞은 SHA-256, 원문 없음), `minutes`(0=자동 잠금 끔, 기본 10), `updatedAt` | 교사 본인 |
 | `userPrefs/{교사 uid}` | `favorites: [kitId]`(순서대로, 최대 24), `updatedAt` | 교사 본인 |
 | `kits/{kitId}/...` | 키트별 자유 (예: 제비뽑기 기록) | 교사 |
+| `pollSessions/{wid}`(+`members`·`votes`), `pollCodes/{코드}` | 빠른 투표(STAGE30). 질문·보기·상태, 참여자 uid별 표 1개(`votes/{uid}` `{choice, at}`). 코드·참여 기록은 서버 함수(`/api/poll-*`)만 | 교사(status만)·참여자(표 만들기만)·서버 함수 |
 | `tabs/{tabId}` | `name`(1~20자), `icon`, `order`, `features: [featureId]`(키트·큰 기능, 화면 순서, 최대 24), `roles: ['teacher']` 또는 `['teacher','student']`, `updatedAt` | 교사 |
 | `events/{자동 ID}` | 메인 일정. `date`('YYYY-MM-DD'), `time`(자유 입력 0~20자, 예: 14:00·3교시), `title`(1~40자), `type`(수업·회의·행사·평가·상담·출장·연수·기타·휴업 — 휴업은 출결 수업일수에서 제외, 13단계), `gcalId`·`gcalCal`(구글 캘린더에서 가져온 일정만, 문서 ID `gc_{캘린더키}_{구글 일정 ID}`. 구글 할 일은 `gcalId`가 `t_`로 시작하고 `gcalList`=할 일 목록 ID, `done`은 구글 기준으로 맞추며 앱에서 바꾼 완료를 구글에 못 보냈으면 `gcalDonePending`=true), `src`('curriculum')·`batch`('cur-시각', 교육과정 파일에서 가져온 일정만, 16단계 [STAGE16.md](STAGE16.md)), `done`(완료 표시, 홈 '이번 주 할 일'·달력에서 켬. 구글 일정 가져오기는 merge로 덮어쓰지 않음, 구글 할 일은 구글 기준), `shared`(true면 학생·학부모에게 공개, 기본 꺼짐), `updatedAt`. 달력 칸 범위로 `where('date','>=')·('<=')` 조회 | 교사 |
 | `sharedEvents/{원본 events ID}` | 공개한 일정의 복사본. `date`·`time`·`title`·`type`·`updatedAt`만(완료 표시 `done` 없음). 교사가 일정을 저장·삭제할 때 `core/schedule.js`의 `syncShared`가 만들고 지움(구글·교육과정 가져오기도 같이). 달력 칸 범위 조회 | 교사 쓰기, 학생·학부모 읽기 |
@@ -326,6 +327,7 @@ export default {
 |---|---|---|---|
 | 설정 | 읽기/쓰기 | 읽기 | ✕ |
 | 링크 탭(`tabs/links`)·링크 데이터 | 읽기/쓰기 | 공개(`roles`에 student)일 때만 읽기 | ✕ |
+| 빠른 투표(STAGE30) | 내 투표만 읽기·마감/다시 열기·표 삭제 | ✕ (참여자는 코드로 받은 임시 토큰 `pollguest`: 열린 동안 내 표 1개 쓰기) | ✕ |
 | 키트 데이터·키트 즐겨찾기·잠금 설정 | 읽기/쓰기 (즐겨찾기·잠금 설정은 본인 것) | ✕ | ✕ |
 | 일정(메인 달력, `events`·`weekTodos`) | 읽기/쓰기 | ✕ | ✕ |
 | 공개 일정(`sharedEvents`) | 읽기/쓰기 | 읽기 | 읽기(코드 유효할 때만) |

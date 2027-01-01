@@ -2,6 +2,7 @@
 // 교사: 질문 입력 → 시작 → QR·코드 투영 → 참여 승인 → 구름이 실시간으로 커진다 → 마감 → PNG·CSV 저장.
 // 세션 만들기·끝내기·지우기는 서버 함수(/api/wc-session), 승인·마감·숨기기·합치기는 이 화면이 Firestore에 직접 쓴다.
 import { h, kids } from '../../core/ui.js';
+import { sfx, soundButton } from '../../core/sfx.js';
 import qrcode from '../../core/vendor/qrcode.js';
 import { ask } from '../../core/ask.js';
 import { createPicker } from '../../core/picklist.js';
@@ -63,6 +64,8 @@ async function api(ctx, body) {
 function mount(el, ctx) {
   const { F, db } = ctx;
   let alive = true;
+  const disarm = sfx.arm();
+  const muteBtn = soundButton();
   let unsubs = [];
   const stop = () => { unsubs.forEach((u) => u()); unsubs = []; };
   const root = h('div', { class: 'wc' });
@@ -129,6 +132,7 @@ function mount(el, ctx) {
     const words = new Map();     // id → { text, gid }
     const members = new Map();   // uid → { nick, status }
     let layout = [];
+    let lastPend = 0;
     let agg = { items: [], hiddenItems: [], badItems: [] };
     let timer = null;
     let present = false;
@@ -150,7 +154,7 @@ function mount(el, ctx) {
     const alertBox = h('div', { class: 'wc-alert', 'data-test': 'wc-alert', hidden: true });   // 큰 화면에서도 보이는 "입장 대기" 알림
     const presentBtn = h('button', { type: 'button', class: 'btn', 'aria-label': '크게 보기', 'data-test': 'wc-present', onclick: togglePresent }, '크게');
     const toolbar = h('div', { class: 'wc-tools row' },
-      closeBtn, presentBtn,
+      closeBtn, presentBtn, muteBtn,
       h('button', { type: 'button', class: 'btn', 'data-test': 'wc-png', onclick: exportPng }, 'PNG 저장'),
       h('button', { type: 'button', class: 'btn', 'data-test': 'wc-csv', onclick: exportCsv }, 'CSV 저장'),
       h('button', { type: 'button', class: 'btn danger', 'data-test': 'wc-end', onclick: endSession }, '끝내기'),
@@ -166,6 +170,7 @@ function mount(el, ctx) {
     // 입장 중(lobby) → 시작(open) → 마감(closed) ↔ 다시 열기(open)
     async function toggleClose() {
       if (!s || s.status === 'ended') return;
+      if (s.status === 'open') sfx.play('close');
       await writeSession({ status: s.status === 'open' ? 'closed' : 'open' });
     }
     function togglePresent() {
@@ -248,6 +253,8 @@ function mount(el, ctx) {
 
     function drawPending() {
       const pend = [...members.entries()].filter(([, m]) => m.status === 'pending');
+      if (pend.length > lastPend) sfx.play('join', { minGap: 3000 });   // 단어가 올 때마다는 울리지 않는다(학생이 많으면 시끄럽고 수업을 방해함)
+      lastPend = pend.length;
       // 활동 중 늦게 들어온 학생도 큰 화면에서 바로 승인할 수 있게, 대기자가 있으면 위쪽에 알림 띠를 띄운다
       alertBox.hidden = !pend.length;
       alertBox.replaceChildren(...kids(pend.length > 0 && [
@@ -348,7 +355,7 @@ function mount(el, ctx) {
 
   const last = localStorage.getItem(LAST_KEY);
   if (last) live(last); else home();
-  return () => { alive = false; stop(); };
+  return () => { alive = false; stop(); disarm(); muteBtn.dispose(); };
 }
 
 export default {

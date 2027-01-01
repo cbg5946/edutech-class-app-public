@@ -2,6 +2,7 @@
 // 교사: 문제 세트 고르기(학년·과목별 저장, 지도서로 AI 초안) → 시작 → QR·코드 투영 → 승인 → 문제마다 제한 시간 → 정답·순위 → 시상대.
 // 판 만들기·끝내기는 서버 함수(/api/qz-session), 진행(다음 문제·정답 공개)·승인·점수는 이 화면이 Firestore에 직접 쓴다. 설계: STAGE19.md
 import { h, kids } from '../../core/ui.js';
+import { sfx, soundButton } from '../../core/sfx.js';
 import qrcode from '../../core/vendor/qrcode.js';
 import {
   GRADES, SUBJECTS, SHAPES, scoreFor, publicQuestion, ranked, tally, toCsv, joinUrl, prettyJoinCode,
@@ -59,6 +60,8 @@ const stripLocal = (q) => ({ type: q.type, text: q.text, choices: q.choices, ans
 function mount(el, ctx) {
   const { F, db } = ctx;
   let alive = true;
+  const disarm = sfx.arm();
+  const muteBtn = soundButton();
   let unsubs = [];
   const stop = () => { unsubs.forEach((u) => u()); unsubs = []; };
   const root = h('div', { class: 'qz' });
@@ -146,6 +149,7 @@ function mount(el, ctx) {
     let tick = null;
     let busy = false;
     let present = false;
+    let lastPend = 0;
 
     const stage = h('div', { class: 'qz-stage', 'data-test': 'qz-stage' });
     const alertBox = h('div', { class: 'wc-alert', 'data-test': 'qz-alert', hidden: true });   // 큰 화면에서도 보이는 "입장 대기" 알림(진행 중 늦게 들어온 학생)
@@ -153,7 +157,7 @@ function mount(el, ctx) {
     const pendBox = h('div', { class: 'wc-pending' });
     const board = h('div', { class: 'wc-manage qz-board' });
     const presentBtn = h('button', { type: 'button', class: 'btn', 'aria-label': '크게 보기', onclick: togglePresent }, '크게');
-    const toolbar = h('div', { class: 'wc-tools row' }, presentBtn,
+    const toolbar = h('div', { class: 'wc-tools row' }, presentBtn, muteBtn,
       h('button', { type: 'button', class: 'btn danger', 'data-test': 'qz-end', onclick: endSession }, '끝내기'),
       h('button', { type: 'button', class: 'btn ghost', onclick: () => { stop(); clearInterval(tick); localStorage.removeItem(LAST_KEY); home(); } }, '← 목록(판은 계속됨)'));
     root.className = 'qz qz-live';
@@ -288,6 +292,8 @@ function mount(el, ctx) {
     }
     function drawPending() {
       const pend = [...members.entries()].filter(([, m]) => m.status === 'pending');
+      if (pend.length > lastPend) sfx.play('join', { minGap: 3000 });
+      lastPend = pend.length;
       alertBox.hidden = !pend.length;
       alertBox.replaceChildren(...kids(pend.length > 0 && [
         h('span', {}, `입장 대기 ${pend.length}명: ${pend.slice(0, 4).map(([, m]) => m.nick).join(', ')}${pend.length > 4 ? ' …' : ''}`),
@@ -338,6 +344,7 @@ function mount(el, ctx) {
       const prevStatus = s?.status;
       s = snap.data();
       watchAnswers();
+      if (prevStatus != null && s.status !== prevStatus) sfx.play({ question: 'question', reveal: 'reveal', done: 'done' }[s.status]);
       if (s.status === 'question' && prevStatus !== 'question') {
         if (prevStatus == null) endAt = (s.qStart?.toMillis?.() ?? Date.now()) + (s.cur?.sec || 20) * 1000;   // 화면을 다시 열었을 때는 서버 시작 시각에서 이어 센다
         startTick();
@@ -365,7 +372,7 @@ function mount(el, ctx) {
 
   const last = localStorage.getItem(LAST_KEY);
   if (last) live(last); else home();
-  return () => { alive = false; stop(); };
+  return () => { alive = false; stop(); disarm(); muteBtn.dispose(); };
 }
 
 export default {

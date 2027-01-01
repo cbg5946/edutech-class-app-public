@@ -8,6 +8,7 @@ import quiz from '../features/kits/quiz.js';
 import scoreboard from '../features/kits/scoreboard.js';
 import roulette from '../features/kits/roulette.js';
 import prize from '../features/kits/prize.js';
+import poll from '../features/kits/poll.js';
 
 export const modules = [
   timer,
@@ -18,6 +19,7 @@ export const modules = [
   scoreboard,
   roulette,
   prize,
+  poll,
 ];
 
 const byName = (a, b) => a.name.localeCompare(b.name, 'ko');

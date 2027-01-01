@@ -1,16 +1,14 @@
 // 로그인 화면과 권한 없음 화면
 import { h, kids, setTitle } from './ui.js';
 import { installCard } from './install.js';
-import { FAMILY } from './audience.js';
+import { AUDIENCE, APP_NAME, APP_PATH, appPathFor } from './audience.js';
 import { signInTeacher, signInStudent, signInParent, checkStudentInput, signInEmulatorGoogle, signOut } from './auth.js';
 
 export function loginPage(el, _p, ctx) {
   setTitle('로그인');
-  const saved = sessionStorage.getItem('loginMode');
-  const modes = [['student', '학생'], ['parent', '학부모'], ...(FAMILY ? [] : [['teacher', '선생님']])];
-  let mode = modes.some(([k]) => k === saved) ? saved : 'student';
+  // 주소마다 그 신분의 로그인만 있다
+  const mode = AUDIENCE;
   const body = h('div', { class: 'login-body' });
-  const seg = h('div', { class: 'seg-group login-mode', role: 'tablist', 'aria-label': '로그인 종류' });
 
   function studentForm() {
     const num = h('input', { type: 'text', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '2', autocomplete: 'username', 'aria-label': '번호', placeholder: '예: 3' });
@@ -74,29 +72,32 @@ export function loginPage(el, _p, ctx) {
     return box;
   }
 
-  function draw() {
-    seg.replaceChildren(...modes.map(([k, label]) =>
-      h('button', { type: 'button', role: 'tab', class: `seg${mode === k ? ' on' : ''}`, 'aria-selected': String(mode === k),
-        onclick: () => { mode = k; sessionStorage.setItem('loginMode', k); draw(); } }, label)));
-    body.replaceChildren(mode === 'student' ? studentForm() : mode === 'parent' ? parentForm() : teacherForm());
-  }
-  draw();
+  body.replaceChildren(mode === 'student' ? studentForm() : mode === 'parent' ? parentForm() : teacherForm());
   // 휴대폰으로 처음 열었을 때: 홈 화면 설치 안내(PC에서는 안 보임)
-  el.append(...kids(h('section', { class: 'login card' }, h('h1', {}, '우리 반'), seg, body), installCard(ctx, { compact: true, mobileOnly: true })));
+  el.append(...kids(h('section', { class: 'login card' }, h('h1', {}, AUDIENCE === 'teacher' ? '우리 반' : `우리 반 ${APP_NAME[AUDIENCE]}`), body), installCard(ctx, { compact: true, mobileOnly: true })));
 }
+
 
 export function noAccessPage(el, _p, ctx) {
   setTitle('권한 없음');
-  if (FAMILY) {
+  // 다른 신분으로 로그인된 기기: 그 신분의 앱 주소를 알려 주고, 이 앱에는 들어오지 않는다
+  const own = appPathFor(ctx.rawRole);
+  const mine = own && own !== APP_PATH[AUDIENCE] ? own : null;
+  if (AUDIENCE !== 'teacher' || mine) {
+    const who = { '/': '선생님', '/student': '학생', '/parent': '학부모' }[mine];
     el.append(h('section', { class: 'login card', id: 'family-only' },
-      h('h1', {}, '학생·학부모용 주소입니다'),
-      h('p', { class: 'muted' }, '이 브라우저는 다른 계정으로 로그인되어 있습니다. 학생이나 학부모로 들어가려면 로그아웃하세요. 이 브라우저에 열어 둔 선생님 화면도 함께 로그아웃됩니다.'),
-      h('button', { type: 'button', class: 'btn primary', onclick: () => signOut(ctx.auth) }, '로그아웃하고 들어가기')));
+      h('h1', {}, AUDIENCE === 'teacher' ? '선생님용 주소입니다' : `${APP_NAME[AUDIENCE]}용 주소입니다`),
+      h('p', { class: 'muted' }, mine
+        ? `이 브라우저는 ${who}로 로그인되어 있습니다. ${who} 앱으로 가거나, 로그아웃하고 다시 들어오세요.`
+        : '이 브라우저는 다른 계정으로 로그인되어 있습니다. 로그아웃하고 다시 들어오세요.'),
+      h('div', { class: 'row' },
+        mine ? h('a', { class: 'btn', href: mine, id: 'go-own-app' }, `${who} 앱으로 가기`) : null,
+        h('button', { type: 'button', class: 'btn primary', onclick: () => signOut(ctx.auth) }, '로그아웃하고 들어가기'))));
     return;
   }
   el.append(h('section', { class: 'login card' },
     h('h1', {}, '이 계정에는 권한이 없습니다'),
-    h('p', { class: 'muted' }, '선생님은 교사로 등록된 Google 계정으로, 학생은 번호와 비밀번호로, 학부모는 학부모 코드로 다시 로그인하세요.'),
+    h('p', { class: 'muted' }, '선생님은 교사로 등록된 Google 계정으로 다시 로그인하세요. 학생은 /student, 학부모는 /parent 주소의 앱을 쓰세요.'),
     h('div', { class: 'row' },
       h('button', { type: 'button', class: 'btn', onclick: () => { sessionStorage.clear(); location.reload(); } }, '다시 확인'),
       h('button', { type: 'button', class: 'btn primary', onclick: () => signOut(ctx.auth) }, '다른 계정으로 로그인'))));

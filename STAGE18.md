@@ -99,7 +99,7 @@ Gemini 무료 요금제로는 문항 질이 낮아, 교사가 쓰는 Claude 스�
 
 ## 출제 범위(차시) 지정 (2026-12-21)
 아직 배우지 않은 내용이 시험에 나오지 않게, 교과서 진도표에서 배운 차시를 골라 문항 생성 범위로 넘긴다.
-- 진도표: `features/assessment/pacing/`(출판사별 JSON 6개+index.json, 26종 교과서, 8,478차시). 시트가 바뀌면 파일을 다시 만든다(자동 동기화 없음). 화면은 `fetch`로 한 번만 읽는다(`scope.js` `loadPacing`).
+- 진도표: `data/pacing/`(공개 안 됨, `/api/pacing`으로만 받음, STAGE31. 출판사별 JSON 6개+index.json, 26종 교과서, 8,478차시). 시트가 바뀌면 파일을 다시 만든다(자동 동기화 없음). 화면은 `fetch`로 한 번만 읽는다(`scope.js` `loadPacing`).
 - 화면: 시험 구성 화면 "출제 범위"(교과·학년·학기 → 단원·차시 체크. 고른 범위는 "문항 만들기 요청문"에 `edutech-scope`로 들어간다. 범위만 복사하는 단추는 요청문이 생겨 뺐다), 응시·분석 화면 "출제 범위(선택)"(고르면 문항 생성 지침 `source.scope`에 들어감).
 - 문항에 `lesson`(차시명)·`page`(쪽수) 필드 추가: 가져오기·문항 은행 편집 칸·`firestore.rules`. 형식은 [docs/scope-format.md](docs/scope-format.md), [docs/item-set-format.md](docs/item-set-format.md).
 - 복습할 곳(같은 날 이어서): 문항의 `lesson`·`page`는 시험 정답지 사본(`examKeys.items`)에 그대로 복사된다. 계산은 `model.js` `lessonStats`(학급 차시별 득점률, 약한 차시 먼저)·`reviewPlaces`(틀리거나 비운 문항의 차시, 같은 차시는 한 번·많이 놓친 순. 학생 화면은 모두, 보호자 안내문은 최대 4).

@@ -39,12 +39,12 @@ installLeaveGuard();
 installNetBar();
 installRefresh(() => ctx());
 
-const state = { user: null, role: null, sid: null, g: 1, rel: '' };
+const state = { user: null, role: null, rawRole: null, sid: null, g: 1, rel: '' };
 let fb;
 
 // 학부모가 로그아웃하면 이 기기의 푸시 알림도 끈다(공용 기기에서 다른 집 알림이 계속 오지 않게)
 async function logout() {
-  if (state.role === 'parent' && localStorage.getItem('pushToken')) await disablePush(ctx()).catch(() => {});
+  if (state.rawRole === 'parent' && localStorage.getItem('pushToken')) await disablePush(ctx()).catch(() => {});
   return signOut(fb.auth);
 }
 
@@ -147,6 +147,7 @@ async function boot() {
   watchAuth(fb.auth, async (who) => {
     const isTeacher = who?.role === 'teacher';
     Object.assign(state, who || { user: null, role: null, sid: null, g: 1, rel: '' });
+    state.rawRole = state.role;   // 로그인된 계정의 실제 신분(이 주소에서 쓸 신분과 다를 수 있다)
     state.role = roleFor(state.role);
     setInfo({ role: state.role });
     if (state.user) addSecrets([state.user.uid, state.user.email]);

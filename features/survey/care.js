@@ -6,7 +6,8 @@ import { openGate, watchIdle, needPinCard } from './gate.js';
 import { track } from '../../core/errors.js';
 import { loadModel, flagsAt } from './load.js';
 import { studentTrend, hasMsg, sidNum, cellText, EXTRA_LABEL, LEVEL_RANK, MEMO_MAX } from './model.js';
-import { selfTotal, REASON_TEXT, LEVEL_TEXT } from './signals.js';
+import { selfTotal, REASON_TEXT } from './signals.js';
+import { levelBadge, LEVEL_NAME } from './lvbadge.js';
 import { saveFollow, ackStudent } from './data.js';
 
 export const FOLLOW = [['new', '새 신호'], ['checked', '확인함'], ['talked', '면담함'], ['watching', '지켜보는 중'], ['done', '해결']];
@@ -59,9 +60,9 @@ export async function surveyCarePage(el, { rid }, ctx) {
     // 닫힌 줄: 단계 이름만(번호·이유 숨김). 누르면 그 학생 한 명만 펼친다.
     const head = open
       ? h('button', { type: 'button', class: 'care-head', 'aria-expanded': 'true', onclick: () => { openSid = null; drawAll(); } },
-        h('strong', {}, name(x.sid)), h('span', { class: 'badge' }, LEVEL_TEXT[x.level]), h('span', { class: 'muted small' }, FOLLOW.find(([k]) => k === (f?.status || 'new'))?.[1]))
-      : h('button', { type: 'button', class: 'care-head care-hidden', 'aria-expanded': 'false', 'aria-label': `${LEVEL_TEXT[x.level]} (눌러서 내용 보기)`, onclick: () => { openSid = x.sid; drawAll(); } },
-        h('span', { class: 'badge' }, LEVEL_TEXT[x.level]), h('span', { class: 'muted small' }, '눌러서 보기'));
+        h('strong', {}, name(x.sid)), levelBadge(x.level, true), h('span', { class: 'muted small' }, FOLLOW.find(([k]) => k === (f?.status || 'new'))?.[1]))
+      : h('button', { type: 'button', class: 'care-head care-hidden', 'aria-expanded': 'false', 'aria-label': `${LEVEL_NAME[x.level]} (눌러서 내용 보기)`, onclick: () => { openSid = x.sid; drawAll(); } },
+        levelBadge(x.level, false), h('span', { class: 'muted small' }, '눌러서 보기'));
     const wrap = h('div', { class: `care-row lv-${x.level}`, dataset: { sid: x.sid, level: x.level } }, head, open ? reasons : null);
     if (open) wrap.append(detail(x, f));
     return wrap;

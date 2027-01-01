@@ -7,7 +7,7 @@ export const OFFLINE_KITS = ['timer', 'draw', 'roulette', 'scoreboard', 'prize']
 /** 키트 창이 쓰는 파일 전부. 빠진 것이 있으면 tests/offline.test.mjs가 알려 준다 */
 export const FILES = [
   'k.html', 'styles/base.css', 'styles/design.css', 'core/themeboot.js', 'core/guard.js',
-  ...['accounts', 'ask', 'audience', 'auth', 'backup', 'config', 'dirty', 'errors', 'fb', 'icons', 'kitentry', 'kitrun', 'loadmore', 'lock', 'offline', 'picklist', 'privacymodel', 'qr', 'roster', 'router', 'theme', 'ui'].map((n) => `core/${n}.js`),
+  ...['accounts', 'ask', 'audience', 'auth', 'backup', 'config', 'dirty', 'errors', 'fb', 'icons', 'kitentry', 'kitrun', 'loadmore', 'lock', 'offline', 'picklist', 'privacymodel', 'qr', 'roster', 'sfx', 'router', 'theme', 'ui'].map((n) => `core/${n}.js`),
   'core/vendor/qrcode.js',
   ...OFFLINE_KITS.map((n) => `features/kits/${n}.js`), 'features/kits/roulette.css', 'features/kits/prize.css',
 ].map((p) => `/${p}`);

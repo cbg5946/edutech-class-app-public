@@ -17,7 +17,8 @@ import { privacySettingsCard, loadNotice } from './privacy.js';
 import { surveySettingsCard } from '../features/survey/settingsui.js';
 import { notesSettingsCard } from '../features/notes/settingsui.js';
 import { attendanceSettingsCard } from '../features/attendance/settingsui.js';
-import { loadPacing } from '../features/assessment/scope.js';
+import { loadPacing, pacingNeeded } from '../features/assessment/scope.js';
+import { pacingShareCard } from '../features/assessment/pacingshare.js';
 import { booksFor, bookLabel, pickBook } from '../features/assessment/model.js';
 
 const BOOK_SUBJECTS = ['국어', '수학', '사회', '과학', '영어'];
@@ -38,7 +39,7 @@ export async function settingsPage(el, _p, ctx) {
   const bookBox = h('div', { id: 'set-books' }, h('p', { class: 'muted small' }, '교과서 목록 확인 중…'));
   let pacingIndex = null;
   function drawBooks() {
-    if (!pacingIndex) { bookBox.replaceChildren(h('p', { class: 'muted small' }, '교과서 목록을 읽지 못했습니다. 인터넷 연결을 확인하고 다시 열어 주세요.')); return; }
+    if (!pacingIndex) { bookBox.replaceChildren(pacingNeeded((ix) => { pacingIndex = ix; drawBooks(); })); return; }
     const g = Number(gradeSel.value) || null;
     bookBox.replaceChildren(...BOOK_SUBJECTS.map((subj) => {
       const cur = pickBook(pacingIndex, subj, g, books[subj]);
@@ -51,7 +52,7 @@ export async function settingsPage(el, _p, ctx) {
       return h('label', { class: 'block' }, `${subj} 교과서`, sel);
     }));
   }
-  loadPacing().then((ix) => { pacingIndex = ix; drawBooks(); });
+  loadPacing(ctx).then((ix) => { pacingIndex = ix; drawBooks(); });
   gradeSel.addEventListener('change', () => {   // 학년이 바뀌어 없어진 교과서는 같은 출판사의 다른 저자로, 그것도 없으면 비움
     const g = Number(gradeSel.value) || null;
     if (pacingIndex) for (const subj of Object.keys(books)) { const c = pickBook(pacingIndex, subj, g, books[subj]); if (c) books[subj] = { publisher: c.publisher, key: c.key }; else delete books[subj]; }
@@ -115,6 +116,7 @@ export async function settingsPage(el, _p, ctx) {
     palette: paletteSettingsCard(ctx, s.palette),
     font: fontSettingsCard(),
     lock: lockSettingsCard(ctx),
+    pacing: pacingShareCard(ctx),
     gcal: gcalSettingsCard(ctx, s.gcalCalendars || []),
     meal: mealSettingsCard(ctx, s.meal),
     att: attendanceSettingsCard(ctx),
@@ -131,7 +133,7 @@ export async function settingsPage(el, _p, ctx) {
   const tabs = subTabs([
     { id: 'class', label: '학급', nodes: [sec.roster, sec.cls, sec.meal, sec.att, sec.survey, sec.notes] },
     { id: 'screen', label: '화면', nodes: [sec.shortcuts, sec.iconcols, sec.theme, sec.palette, sec.font] },
-    { id: 'secure', label: '연동·보안', nodes: [sec.lock, sec.gcal, sec.privacy, sec.ai] },
+    { id: 'secure', label: '연동·보안', nodes: [sec.lock, sec.pacing, sec.gcal, sec.privacy, sec.ai] },
     { id: 'backup', label: '백업', nodes: [sec.backup] },
   ], { key: 'settings', label: '설정 묶음' });
   el.append(...tabs, h('p', { class: 'muted small' }, `버전 ${ctx.cfg?.version || 'dev'}`));

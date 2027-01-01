@@ -4,6 +4,7 @@
 import { iconEl } from '../../core/icons.js';
 import { h } from '../../core/ui.js';
 import { ask } from '../../core/ask.js';
+import { sfx, soundButton } from '../../core/sfx.js';
 import { secureRandomInt, label } from './draw.js';
 
 export const LIMITS = { groups: [1, 8], cols: [1, 6], rows: [1, 10] };
@@ -186,6 +187,8 @@ const KIND_TEXT = {
 
 function mount(el, ctx) {
   let alive = true;
+  const disarm = sfx.arm();
+  const muteBtn = soundButton();
   let students = [];
   const st = {
     groups: 4, cols: 2, rows: 5, mode: 'random', reveal: 'all',
@@ -346,8 +349,8 @@ function mount(el, ctx) {
     const room = total() - st.off.length;
     const noRoom = students.length > room;
     ctlRow.replaceChildren(...(pending
-      ? [nextBtn, allBtn]
-      : st.mode === 'manual' ? [xBtn, clearBtn, printBtn] : [goBtn, clearBtn, printBtn]));
+      ? [nextBtn, allBtn, muteBtn]
+      : st.mode === 'manual' ? [xBtn, clearBtn, printBtn, muteBtn] : [goBtn, clearBtn, printBtn, muteBtn]));
     xBtn.classList.toggle('on', xMode);
     goBtn.textContent = st.seats.some(Boolean) ? '다시 배치하기' : '배치하기';
     goBtn.disabled = noRoom;
@@ -417,6 +420,7 @@ function mount(el, ctx) {
     try {
       res = arrange({ students, geo: geo(), mode: st.mode, cond: st.cond, locked: lockedMap, disabled: st.off, prev: prevSeats });
     } catch (e) { return ctx.toast(e.message, { type: 'warn' }); }
+    sfx.play('shuffle');
     st.prev = prevSeats;
     st.seats = res.seats;
     lastUnmet = unmet(res.seats, geo(), st.cond, st.mode);
@@ -436,8 +440,10 @@ function mount(el, ctx) {
     const sid = pending.order.find((x) => !pending.shown.has(x));
     if (!sid) return;
     pending.shown.add(sid); pending.last = sid;
+    sfx.play('place');
     const i = st.seats.indexOf(sid);
     announce.replaceChildren(h('span', { class: 'seat-who' }, nameOf(sid)), h('span', { class: 'seat-where' }, `→ ${seatName(i, geo())}`));
+    if (pending.order.every((x) => pending.shown.has(x))) sfx.play('done');
     if (pending.order.every((x) => pending.shown.has(x))) setTimeout(() => { if (alive && pending) { pending = null; draw(); } }, 2500);
     draw();
   }
@@ -530,6 +536,7 @@ function mount(el, ctx) {
 
   return () => {
     alive = false;
+    disarm(); muteBtn.dispose();
     if (saveTimer) { clearTimeout(saveTimer); if (loaded) ctx.F.setDoc(ctx.data.doc(...CONFIG), { ...toDoc(), updatedAt: ctx.F.serverTimestamp() }).catch(() => {}); }
   };
 }

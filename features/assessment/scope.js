@@ -1,32 +1,98 @@
-// 출제 범위 고르기: 출판사별 진도표(pacing/*.json)에서 교과서를 고르고 단원·차시를 체크해 범위를 만든다.
+// 출제 범위 고르기: 출판사별 진도표(data/pacing/*.json, /api/pacing으로 받음, STAGE31)에서 교과서를 고르고 단원·차시를 체크해 범위를 만든다.
 // 시험 구성(build.js)과 시험 결과의 문항 생성 지침(results.js)에서 쓴다. 계산은 model.js(pacingUnits·buildScope).
 import { h } from '../../core/ui.js';
 import { download } from '../../core/backup.js';
 import { listMis } from './data.js';
+import { SHARED_ORIGIN } from './sharedcrit.js';
 import { requestBox } from './reqbox.js';
 import { pacingUnits, buildScope, scopeGuide, pickedFromScope, cleanScope, booksFor, bookLabel, pickBook, itemRequest, requestProblem, REQ_DIFF, REQ_COG, REQ_DIFF_PRESETS, REQ_COG_PRESETS, REQ_LIMIT, misForRequest } from './model.js';
 
 let cache = null;
 const files = new Map();
-/** 교과서 목록(pacing/index.json)을 한 번만 읽는다. 읽지 못하면 null. 교과서 파일은 고를 때 loadBook으로 읽는다 */
-export async function loadPacing() {
-  if (cache) return cache;
-  try {
-    const res = await fetch(new URL('./pacing/index.json', import.meta.url));
-    if (!res.ok) return null;
-    cache = await res.json();
-  } catch { return null; }
-  return cache;
+let authCtx = null;
+let lastWhy = '';   // 못 받은 까닭: 'need-code'(코드 없음) · 'bad-code'(코드가 틀림) · 'net'(연결 문제)
+const CODE_KEY = 'pacingCode';
+const TTL = 24 * 3600 * 1000;   // 목록은 하루에 한 번만 서버에 확인한다(서버 함수 호출을 아끼려고)
+export const getPacingCode = () => { try { return localStorage.getItem(CODE_KEY) || ''; } catch { return ''; } };
+export function setPacingCode(code) {
+  try { if (code) localStorage.setItem(CODE_KEY, code); else localStorage.removeItem(CODE_KEY); } catch { /* 저장 못 해도 이번엔 그대로 */ }
+  cache = null; files.clear();
 }
-/** 교과서 하나의 진도표(출판사 파일). 읽지 못하면 null */
+export const pacingWhy = () => lastWhy;
+const readLocal = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+const writeLocal = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 자리가 모자라면 저장 없이 쓴다 */ } };
+
+/** 진도표 파일 하나 받기(서버 함수 /api/pacing). 내 사이트(운영자는 로그인으로) → 안 되면 운영자 사이트(교사용 코드). 못 받으면 null */
+async function pull(name, fetchFn = fetch) {
+  const tries = [];
+  let token = '';
+  try { token = await authCtx?.user?.getIdToken(); } catch { /* 토큰 없이 */ }
+  const here = typeof location !== 'undefined' ? location.origin : '';
+  if (token) tries.push([`/api/pacing?f=${name}`, { headers: { authorization: `Bearer ${token}` } }]);
+  const code = getPacingCode();
+  if (code && here !== SHARED_ORIGIN) tries.push([`${SHARED_ORIGIN}/api/pacing?f=${name}&c=${encodeURIComponent(code)}`, {}]);
+  if (!tries.length) { lastWhy = 'need-code'; return null; }
+  lastWhy = 'net';
+  for (const [u, opt] of tries) {
+    try {
+      const r = await fetchFn(u, opt);
+      if (r.ok) { lastWhy = ''; return await r.json(); }
+      const why = (await r.json().catch(() => ({}))).code;
+      if (why === 'bad-code') lastWhy = why;
+    } catch { /* 다음 주소 */ }
+  }
+  return null;
+}
+
+/** 교과서 목록(index.json)을 읽는다. 받은 것은 이 기기에 저장해 하루 동안은 다시 묻지 않는다. 읽지 못하면 null(pacingWhy로 까닭) */
+export async function loadPacing(ctx = null) {
+  if (ctx) authCtx = ctx;
+  if (cache) return cache;
+  const saved = readLocal('pacingIndex');
+  if (saved?.doc && Date.now() - saved.at < TTL) { cache = saved.doc; return cache; }
+  const doc = await pull('index');
+  if (doc?.books) { cache = doc; writeLocal('pacingIndex', { at: Date.now(), doc }); return cache; }
+  if (saved?.doc) { cache = saved.doc; return cache; }   // 연결이 안 될 때는 지난번에 받은 것으로
+  return null;
+}
+/** 교과서 하나의 진도표(출판사 파일). 목록의 v가 같으면 이 기기에 저장된 것을 쓴다. 읽지 못하면 null */
 export async function loadBook(book) {
   if (!book?.file) return null;
   if (!files.has(book.file)) {
-    files.set(book.file, fetch(new URL(`./pacing/${book.file}`, import.meta.url)).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+    const name = book.file.replace(/\.json$/, '');
+    const key = `pacingFile:${name}`;
+    const v = cache?.v ?? 0;
+    files.set(book.file, (async () => {
+      const saved = readLocal(key);
+      if (saved?.doc && saved.v === v) return saved.doc;
+      const doc = await pull(name);
+      if (doc?.data) { writeLocal(key, { v, doc }); return doc; }
+      return saved?.doc || null;
+    })());
   }
   const d = await files.get(book.file);
   if (!d) files.delete(book.file);
   return d;
+}
+
+/** 진도표를 못 받았을 때 보여 주는 안내. 교사용 코드를 넣으면 받아 오고, 받으면 onGot을 부른다 */
+export function pacingNeeded(onGot) {
+  const why = lastWhy;
+  const msg = why === 'bad-code' ? '교사용 코드가 맞지 않습니다. 다시 확인해 넣어 주세요.'
+    : why === 'need-code' ? '출판사 진도표는 운영자 선생님께 받은 교사용 코드를 넣으면 받아 옵니다. 코드는 한 번만 넣으면 됩니다.'
+      : '진도표를 받지 못했습니다. 인터넷 연결을 확인하고, 교사용 코드를 넣었다면 맞는지 확인해 주세요.';
+  const input = h('input', { type: 'text', 'aria-label': '교사용 코드', placeholder: '교사용 코드', value: getPacingCode(), autocomplete: 'off', maxlength: '60' });
+  const state = h('span', { class: 'muted small', role: 'status' });
+  const btn = h('button', { type: 'button', class: 'btn', onclick: async () => {
+    const code = input.value.trim();
+    if (!code) { state.textContent = '코드를 넣어 주세요.'; return; }
+    btn.disabled = true; state.textContent = '받는 중…';
+    setPacingCode(code);
+    const ix = await loadPacing();
+    btn.disabled = false;
+    if (ix) onGot(ix); else { state.textContent = lastWhy === 'bad-code' ? '코드가 맞지 않습니다.' : '받지 못했습니다. 연결을 확인해 주세요.'; }
+  } }, '진도표 받기');
+  return h('div', { class: 'pacing-need', id: 'pacing-need' }, h('p', { class: 'muted small' }, msg), h('div', { class: 'row' }, input, btn, state));
 }
 /** 설정의 우리 반 학년·교과서(settings/app). 읽지 못하거나 안 정했으면 빈 값 */
 export async function loadClassBooks(ctx) {
@@ -238,8 +304,8 @@ export function requestPanel(ctx, { saved = null } = {}) {
     if (!box.open || done) return;
     done = true;
     try {
-      const pacing = await loadPacing();
-      if (!pacing) { body.replaceChildren(h('p', { class: 'muted small' }, '교과 진도표를 읽지 못했습니다.')); done = false; return; }
+      const pacing = await loadPacing(ctx);
+      if (!pacing) { body.replaceChildren(pacingNeeded(() => { done = false; box.dispatchEvent(new Event('toggle')); })); done = false; return; }
       const cb = await loadClassBooks(ctx);
       const editor = scopeEditor({ pacing, classBooks: cb, pick: { subject: '수학', grade: cb.grade || 3, semester: 1 }, storeKey: 'request', saved: typeof saved === 'function' ? saved() : saved });
       body.replaceChildren(h('p', { class: 'muted small' }, '교과·교과서·차시를 고르고 조건을 정하면, 스킬에 붙여넣을 글을 만듭니다. 시험에는 저장되지 않습니다.'), editor.el, requestForm(ctx, editor, { getMis: () => listMis(ctx) }));

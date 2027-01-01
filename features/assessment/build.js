@@ -10,7 +10,7 @@ import { getExam, getExamKey, createExam, saveExam, saveExamScope, patchExam, de
 import { audOf, LEVELS, examTooBig, blueprint, publicItem, keyItem, examState, EXAM_STATE, DEFAULTS, COG, DIFF, USE, LIMITS, showCode, inScope, settingsLine } from './model.js';
 import { subnav } from './list.js';
 import { setDirty } from '../../core/dirty.js';
-import { loadPacing, loadClassBooks, scopeEditor, requestHere } from './scope.js';
+import { loadPacing, pacingNeeded, loadClassBooks, scopeEditor, requestHere } from './scope.js';
 import { importPanel } from './import.js';
 import { retestPanel } from './retest.js';
 import { ask } from '../../core/ask.js';
@@ -301,8 +301,8 @@ export async function examEditPage(el, params, ctx) {
     }, 600);
   }
   async function initScope() {
-    pacing = await loadPacing();
-    if (!pacing) { scopeBox.replaceChildren(h('p', { class: 'muted small' }, '진도표를 불러오지 못했습니다. 출제 범위는 선택이라 건너뛰어도 됩니다.')); return; }
+    pacing = await loadPacing(ctx);
+    if (!pacing) { scopeBox.replaceChildren(pacingNeeded(() => initScope()), h('p', { class: 'muted small' }, '출제 범위는 선택이라 건너뛰어도 됩니다.')); return; }
     const first = picked.map(itemOf).find((it) => it?.subject && it?.grade);
     const cb = await loadClassBooks(ctx);
     editor = scopeEditor({ pacing, classBooks: cb, pick: { subject: first?.subject || '수학', grade: first?.grade || cb.grade || 3, semester: first?.semester || 1, publisher: first?.publisher || '', book: first?.book || '' }, storeKey: id || '', saved: key.scope || null, onChange: persistScope });

@@ -1007,6 +1007,34 @@ img, canvas, video { max-width: 100%; }
 .wc-card .wc-code { font-size: 1.8rem; letter-spacing: .15em; }
 .wc-card .btn { width: 100%; }
 
+/* 빠른 투표 키트 (교사 화면 + 학생 참여 화면). 워드클라우드 .wc-* 스타일을 함께 쓴다. 보기 색은 올리브·살구·하늘·회색 계열을 번갈아 쓴다. */
+.pl { --pl0: var(--olive); --pl1: var(--apricot); --pl2: #4f7f9a; --pl3: #8a7f6a; }
+.pl-presets { gap: .4rem; flex-wrap: wrap; align-items: center; }
+.pl-optgrid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.pl-optin { font-size: 1.1rem; padding: .6rem .8rem; width: 100%; }
+@media (max-width: 560px) { .pl-optgrid { grid-template-columns: 1fr; } }
+.pl-bars { flex: 1; min-height: 240px; display: flex; flex-direction: column; justify-content: center; gap: .9rem; border: 1px solid var(--line); border-radius: var(--r-tile); background: var(--surface); padding: 1rem 1.2rem; }
+.pl-row { display: grid; grid-template-columns: minmax(4rem, 20%) 1fr minmax(6.5rem, auto); align-items: center; gap: .8rem; }
+.pl-label { font-size: clamp(1.1rem, 3vmin, 2rem); font-weight: 700; overflow-wrap: anywhere; }
+.pl-track { height: clamp(2rem, 7vmin, 4rem); background: var(--olive-tint); position: relative; }
+.pl-fill { height: 100%; transition: width .4s; background: var(--pl0); }
+.pl-row.pl-c1 .pl-fill { background: var(--pl1); }
+.pl-row.pl-c2 .pl-fill { background: var(--pl2); }
+.pl-row.pl-c3 .pl-fill { background: var(--pl3); }
+.pl-num { font-size: clamp(1rem, 2.6vmin, 1.6rem); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pl-row.top .pl-label, .pl-row.top .pl-num { color: var(--primary-deep); text-decoration: underline; text-underline-offset: .25em; }
+.pl-choices { display: flex; flex-direction: column; gap: .7rem; }
+.pl-opt { min-height: 72px; font-size: 1.5rem; font-weight: 700; border-width: 2px; }
+.pl-opt.pl-c0 { border-color: var(--pl0); } .pl-opt.pl-c1 { border-color: var(--pl1); }
+.pl-opt.pl-c2 { border-color: var(--pl2); } .pl-opt.pl-c3 { border-color: var(--pl3); }
+.pl-done { margin: 0; text-align: center; font-size: 1.3rem; font-weight: 700; color: var(--primary-deep); display: flex; align-items: center; justify-content: center; gap: .3rem; }
+.pl-sound { align-self: center; }
+.pl.present { position: fixed; inset: 0; z-index: 20; height: auto; background: var(--surface); padding: .8rem; }
+.pl.present .wc-side { width: 210px; max-height: none; overflow: visible; }
+.pl.present .wc-url { display: none; }
+.pl.present .wc-tools { opacity: .15; transition: opacity .2s; }
+.pl.present .wc-tools:hover, .pl.present .wc-tools:focus-within { opacity: 1; }
+
 /* 퀴즈 대결 키트 (교사 화면 + 학생 참여 화면). 워드클라우드 .wc-* 스타일을 함께 쓴다. */
 .qz { width: 100%; align-self: stretch; display: flex; min-height: 0; flex: 1; text-align: left; }
 .qz-home, .qz-editing { flex-direction: column; align-items: center; padding: 1rem; gap: 1rem; }
@@ -1330,4 +1358,6 @@ details.fold.fold-sub[open] > summary { border-bottom-width: 1px; }
 .family-qr { display: flex; gap: 16px; align-items: center; padding: 12px 0; flex-wrap: wrap; }
 .family-qr[hidden] { display: none; }
 .family-qr .wc-qrwrap { width: 200px; max-width: 200px; flex: none; border: 1px solid var(--line, #ccc); }
-.family-qr > div:last-child { flex: 1 1 260px; }
+.family-qr-one { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; flex: 1 1 320px; }
+.family-qr-one > div:last-child { flex: 1 1 200px; }
+.family-apps { display: grid; gap: 6px; }

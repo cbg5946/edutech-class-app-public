@@ -56,7 +56,7 @@ export default async (req) => {
     tokenDocs.splice(0, tokenDocs.length, ...tokenDocs.filter((d) => !stale.includes(d) && wanted.has(keyOf(d))));
     const withDevice = new Set(tokenDocs.map(keyOf));
     const { title, body: text } = pushText(notice, mode);
-    const data = { title, body: text, url: `/class#/pn/${nid}`, nid };
+    const data = { title, body: text, url: `/parent#/pn/${nid}`, nid };
 
     let sent = 0;
     let failed = 0;

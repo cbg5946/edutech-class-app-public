@@ -2,6 +2,7 @@
 // 마우스 없이도 쓸 수 있게 만들었다. Firestore에 저장하지 않는다. 팀 수·점수는 localStorage(새로고침해도 유지).
 import { h } from '../../core/ui.js';
 import { iconEl } from '../../core/icons.js';
+import { sfx, soundButton } from '../../core/sfx.js';
 
 export const MIN_TEAMS = 2;
 export const MAX_TEAMS = 8;
@@ -80,6 +81,8 @@ function mount(el) {
   let asking = false;   // 초기화 확인 중이거나
   let editing = false;  // 이름 설정이 열려 있으면 키로 점수가 바뀌지 않는다
   const undo = [];      // 이전 점수 배열들 (되돌리기)
+  const disarm = sfx.arm();
+  const muteBtn = soundButton();
   const save = () => localStorage.setItem(KEY, JSON.stringify({ scores: st.scores, names: st.names }));
 
   const board = h('div', { class: 'sb-board', 'data-test': 'sb-board' });
@@ -115,14 +118,14 @@ function mount(el) {
   const push = () => { undo.push(st.scores); if (undo.length > 100) undo.shift(); };
   const gate = makeGate(TAP_GATE_MS);
   const tap = (i, delta) => { active = i; if (gate(`${i}:${delta}`)) change(i, delta); else draw(); };   // 마우스·터치용
-  const change = (i, delta) => { push(); st.scores = addScore(st.scores, i, delta); save(); draw(); };
+  const change = (i, delta) => { sfx.play(delta > 0 ? 'up' : 'down'); push(); st.scores = addScore(st.scores, i, delta); save(); draw(); };
   const select = (i) => { active = Math.min(st.scores.length - 1, Math.max(0, i)); draw(); };
   const setTeams = (n) => { push(); st.scores = resizeScores(st.scores, n); active = Math.min(active, st.scores.length - 1); asking = false; save(); draw(); };
 
   el.append(h('div', { class: 'sb' },
     board,
     namesPanel,
-    h('div', { class: 'row controls sb-controls' }, h('span', { class: 'muted' }, '팀 수'), teamSeg, undoBtn, namesBtn, resetArea),
+    h('div', { class: 'row controls sb-controls' }, h('span', { class: 'muted' }, '팀 수'), teamSeg, undoBtn, namesBtn, muteBtn, resetArea),
     hint));
 
   function drawReset() {
@@ -130,7 +133,7 @@ function mount(el) {
       resetArea.replaceChildren(
         h('span', {}, '모두 0점으로?'),
         h('button', { type: 'button', class: 'btn on', 'data-test': 'sb-reset-yes', onclick: () => {
-          asking = false; push(); st.scores = st.scores.map(() => 0); save(); draw();
+          asking = false; sfx.play('clear'); push(); st.scores = st.scores.map(() => 0); save(); draw();
         } }, '예'),
         h('button', { type: 'button', class: 'btn', onclick: () => { asking = false; draw(); } }, '아니오'));
     } else {
@@ -181,7 +184,7 @@ function mount(el) {
   document.addEventListener('keydown', onKey);
   document.addEventListener('keyup', onKey);
   draw();
-  return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKey); };
+  return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKey); disarm(); muteBtn.dispose(); };
 }
 
 export default {

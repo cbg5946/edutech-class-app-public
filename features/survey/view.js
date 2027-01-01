@@ -6,7 +6,8 @@ import { getSettings } from './data.js';
 import { go } from '../../core/router.js';
 import { openGate, watchIdle, lockSurvey, needPinCard } from './gate.js';
 import { relationStats, countLevels, classTrend, studentTrend, classWideDrop, seatSuggestions, PICK_LABEL, SELF_LABEL, toMs, sidNum, outOfRound, numsText, surveyCsvRows, monitorAt, MONITOR_TEXT, cellText, EXTRA_LABEL, LEVEL_RANK } from './model.js';
-import { selfTotal, REASON_TEXT, LEVEL_TEXT } from './signals.js';
+import { selfTotal, REASON_TEXT } from './signals.js';
+import { levelBadge, LEVEL_NAME } from './lvbadge.js';
 import { bullseye, clusters, GROUP_COLORS, inkOn } from './graph.js';
 import { saveSeatSuggest } from './seatlink.js';
 import { ask } from '../../core/ask.js';
@@ -237,13 +238,13 @@ export async function surveyViewPage(el, { rid }, ctx) {
       const open = openWatch === x.sid;
       if (!open) {
         return h('div', { class: `care-row lv-${x.level}`, dataset: { level: x.level } },
-          h('button', { type: 'button', class: 'care-head care-hidden', 'aria-expanded': 'false', 'aria-label': `${LEVEL_TEXT[x.level]} (눌러서 내용 보기)`, onclick: () => { openWatch = x.sid; draw(); } },
-            h('span', { class: 'badge' }, LEVEL_TEXT[x.level]), h('span', { class: 'muted' }, '눌러서 보기')));
+          h('button', { type: 'button', class: 'care-head care-hidden', 'aria-expanded': 'false', 'aria-label': `${LEVEL_NAME[x.level]} (눌러서 내용 보기)`, onclick: () => { openWatch = x.sid; draw(); } },
+            levelBadge(x.level, false), h('span', { class: 'muted' }, '눌러서 보기')));
       }
       const peers = r.peers.get(x.sid);
       return h('div', { class: `care-row lv-${x.level}`, dataset: { sid: x.sid, level: x.level } },
         h('button', { type: 'button', class: 'care-head', 'aria-expanded': 'true', onclick: () => { openWatch = null; draw(); } },
-          h('span', { class: 'badge' }, LEVEL_TEXT[x.level]), h('strong', {}, name(x.sid)),
+          levelBadge(x.level, true), h('strong', {}, name(x.sid)),
           h('span', { class: 'small' }, `마음 체크 ${line(x.sid)}`),
           f?.status && f.status !== 'new' ? h('span', { class: 'muted small' }, FOLLOW_TEXT[f.status]) : null),
         h('div', { class: 'chips' }, x.reasons.map((rs) => h('span', { class: `chip rs-${rs.level}` }, rs.text))),

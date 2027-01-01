@@ -1,5 +1,6 @@
 // 키트: 제비뽑기. 학생 명단에서 뽑는다. crypto 난수 사용, 기록은 kits/draw/history (교사만).
 import { h } from '../../core/ui.js';
+import { sfx, soundButton } from '../../core/sfx.js';
 
 /** 0 이상 max 미만의 고른 정수 (crypto, 치우침 없이 버리고 다시 뽑기) */
 export function secureRandomInt(max, cryptoObj = globalThis.crypto) {
@@ -39,6 +40,8 @@ function mount(el, ctx) {
   let busy = false;
   let spin = null;
   let alive = true;
+  const disarm = sfx.arm();
+  const muteBtn = soundButton();
 
   const result = h('div', { class: 'draw-result', 'data-test': 'draw-result', 'aria-live': 'polite' }, h('span', { class: 'hint' }, '뽑기를 누르세요'));
   const countIn = h('input', { type: 'number', min: '1', value: String(opts.count), 'aria-label': '뽑을 인원' });
@@ -66,6 +69,7 @@ function mount(el, ctx) {
       h('label', {}, '인원 ', countIn),
       h('label', {}, noRepeat, ' 뽑힌 학생 다시 안 뽑기'),
       h('label', {}, effect, ' 연출'),
+      muteBtn,
       h('button', { type: 'button', class: 'btn ghost', onclick: () => { picked.clear(); savePicked(); drawChips(); ctx.toast('뽑힌 기록을 비웠습니다.'); } }, '뽑힌 학생 초기화'),
       status),
     h('details', { class: 'draw-more' },
@@ -111,12 +115,14 @@ function mount(el, ctx) {
         const end = Date.now() + 2000;
         spin = setInterval(() => {
           show(pick(pool, Math.min(opts.count, pool.length)));
+          sfx.play('tick');
           if (Date.now() >= end) { clearInterval(spin); spin = null; done(); }
         }, 70);
       });
     }
     if (!alive) return;
     show(chosen);
+    sfx.play('pick');
     result.classList.add('pop');
     setTimeout(() => result.classList.remove('pop'), 600);
     for (const s of chosen) picked.add(s.sid);
@@ -157,7 +163,7 @@ function mount(el, ctx) {
     loadHistory().catch((e) => ctx.reportError(e, '제비뽑기 기록 읽기'));
   }).catch((e) => ctx.reportError(e, '명단 불러오기'));
 
-  return () => { alive = false; if (spin) clearInterval(spin); };
+  return () => { alive = false; if (spin) clearInterval(spin); disarm(); muteBtn.dispose(); };
 }
 
 export default {

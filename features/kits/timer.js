@@ -90,6 +90,23 @@ function beep(ac, times = 3) {
   }
 }
 
+/** 카운트다운 마지막 5초: 초가 바뀔 때마다 작은 똑 소리 */
+export const tickSecond = (ms) => (ms > 0 && ms <= 5000 ? Math.ceil(ms / 1000) : 0);
+function tick1(ac) {
+  if (!ac) return;
+  const t = ac.currentTime;
+  const o = ac.createOscillator();
+  const g = ac.createGain();
+  o.type = 'triangle';
+  o.frequency.value = 660;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.12, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+  o.connect(g).connect(ac.destination);
+  o.start(t);
+  o.stop(t + 0.14);
+}
+
 function mount(el) {
   const doc = document;
   const st = {
@@ -109,6 +126,7 @@ function mount(el) {
   let ac = null;
   let wake = null;
   let tick = null;
+  let lastTickSec = 0;
 
   const display = h('div', { class: 'timer-display', 'aria-live': 'off', 'data-test': 'timer-display' });
   const bar = h('div', { class: 'timer-bar' }, h('div', { class: 'timer-bar-fill' }));
@@ -235,6 +253,11 @@ function mount(el) {
       lockScreen(false);
       if (sound) beep(ac);
     }
+    if (isDown && running()) {
+      const ts = tickSecond(ms);
+      if (ts && ts !== lastTickSec && sound) tick1(ac);
+      lastTickSec = ts;
+    } else lastTickSec = 0;
     display.textContent = isDown ? formatTime(ms) : formatTime(Math.floor(ms / 1000) * 1000);
     el.classList.toggle('warn', isDown && running() && ms <= 10000);
     el.classList.toggle('done', st.finished);

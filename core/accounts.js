@@ -1,7 +1,7 @@
 // 학생 계정: /api/students-admin 호출, 비밀번호 카드(한 번만 보여 주고 인쇄). 교사 화면(학생 명단)에서 쓴다.
 import { h } from './ui.js';
 import { addSecrets, track } from './errors.js';
-import { familyAddress } from './audience.js';
+import { appAddress } from './audience.js';
 
 // ----- 순수 함수 (tests/unit.test.mjs) -----
 
@@ -69,7 +69,7 @@ export function showPasswordCards(list, { className = '', onResetMissing = null 
       h('div', { class: 'pw-who' }, `${r.number}번`),
       h('div', {}, '번호 ', h('b', {}, String(r.number))),
       h('div', {}, '비밀번호 ', h('b', { class: 'pw' }, r.password)),
-      h('div', { class: 'pw-site' }, familyAddress()))))));
+      h('div', { class: 'pw-site' }, `학생 앱 ${appAddress('student')}`))))));
   const overlay = h('div', { class: 'modal-backdrop pw-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '학생 비밀번호' },
     h('div', { class: 'modal card' },
       h('h2', {}, `학생 비밀번호 ${list.length}명`),
@@ -147,7 +147,7 @@ export function showParentCards(list, { className = '' } = {}) {
       h('div', { class: 'pw-class' }, `${className || '우리 반'} 학부모님께`),
       h('div', { class: 'pw-who' }, `${r.number}번 학생 ${r.rel || (r.g === 2 ? '보호자 2' : '')}`.trim()),
       h('div', {}, '학부모 코드 ', h('b', { class: 'pw' }, prettyParentCode(r.code))),
-      h('div', { class: 'pw-site' }, `${familyAddress()} → 로그인 화면의 "학부모"`),
+      h('div', { class: 'pw-site' }, `학부모 앱 ${appAddress('parent')}`),
       r.expiresAt ? h('div', { class: 'pw-site' }, dateLabel(r.expiresAt)) : null)))));
   const overlay = h('div', { class: 'modal-backdrop pw-modal parent-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '학부모 코드' },
     h('div', { class: 'modal card' },

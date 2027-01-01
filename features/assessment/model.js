@@ -1012,7 +1012,7 @@ export function itemGuide(exam, key, graded, { examTitles = {}, scope = null, on
 }
 
 // ---------- 교과 진도표(차시 범위) ----------
-// 진도표는 출판사별 파일(features/assessment/pacing/*.json)과 목록(index.json)이다.
+// 진도표는 출판사별 파일(data/pacing/*.json)과 목록(index.json)이다.
 // 파일: { publisher, data: { '수학(장혜원)': { '3-1': [ { no, name, lessons: [[차시명, 쪽수, 비고?]] } ] } } }. 영어는 학기 구분이 없어 '3-연'.
 // 목록: { books: [{ publisher, subject, key('수학(장혜원)'), file, grades[] }] }
 const pacingKey = (grade, semester) => `${grade}-${semester ? semester : '연'}`;
@@ -1526,4 +1526,10 @@ export function withChanges(reports) {
       return { ...c, change: old ? levelChange(old.level, c.level) : '' };
     }),
   }));
+}
+
+/** 진도표 교사용 코드 만들기: 헷갈리는 글자(0 O 1 l I)를 뺀 12자. rand는 시험용으로 바꿀 수 있다 */
+export const PACING_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+export function makePacingCode(rand = (n) => crypto.getRandomValues(new Uint32Array(n))) {
+  return Array.from(rand(12), (x) => PACING_CODE_CHARS[x % PACING_CODE_CHARS.length]).join('');
 }
