@@ -257,6 +257,16 @@ icons/icon-192.png
 icons/icon-512.png
 icons/icon.svg
 icons/maskable-512.png
+icons/parent-192.png
+icons/parent-512.png
+icons/parent-apple-touch-icon.png
+icons/parent-maskable-512.png
+icons/parent.svg
+icons/student-192.png
+icons/student-512.png
+icons/student-apple-touch-icon.png
+icons/student-maskable-512.png
+icons/student.svg
 index.html
 k.html
 kit-sw.js

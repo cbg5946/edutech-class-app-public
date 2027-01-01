@@ -4,7 +4,7 @@ import { Au, F } from '../../core/fb.js';
 import { initFirebase } from '../../core/config.js';
 import { h } from '../../core/ui.js';
 import { CODE_RE } from './model.js';
-import { sfx, soundButton } from '../../core/sfx.js';
+import { createSfx, soundButton } from '../../core/sfx.js';
 import { iconEl } from '../../core/icons.js';
 
 const root = document.getElementById('app');
@@ -17,6 +17,7 @@ const store = {
 const device = store.get('device') || rand();
 store.set('device', device);
 
+const sfx = createSfx({ defaultMuted: true });   // 학생 기기는 소리를 꺼 둔 채 시작(수업 중 갑자기 울리지 않게). 켜면 이 기기가 기억한다
 sfx.arm();   // 첫 누름에 소리 장치를 깨운다
 const screen = (...kids) => root.replaceChildren(h('div', { class: 'wc-card' }, h('h1', { class: 'wc-title' }, '빠른 투표'), ...kids.filter(Boolean)));
 const say = (text, cls = '') => h('p', { class: `wc-msg ${cls}`, role: 'status' }, text);
@@ -84,12 +85,12 @@ function live(wid, code) {
     const q = h('p', { class: 'wc-q', 'data-test': 'poll-q' }, session.question);
     if (mine != null) {
       return screen(q, h('p', { class: 'pl-done', 'data-test': 'poll-done' }, iconEl('check', 22), ` 투표했어요: ${session.options[mine]}`),
-        say(session.status === 'open' ? '결과는 선생님 화면에서 봐요!' : '마감되었어요. 참여해 줘서 고마워요!'), soundButton());
+        say(session.status === 'open' ? '결과는 선생님 화면에서 봐요!' : '마감되었어요. 참여해 줘서 고마워요!'), soundButton(sfx));
     }
     if (session.status !== 'open') return screen(q, say('마감되었어요. 투표하지 못했어요.'));
     screen(q, h('div', { class: 'pl-choices', role: 'group', 'aria-label': '보기' },
       ...session.options.map((t, i) => h('button', { type: 'button', class: `btn pl-opt pl-c${i}`, 'data-choice': String(i), onclick: () => vote(i) }, t))),
-    msg, soundButton());
+    msg, soundButton(sfx));
   }
 
   const onErr = () => formScreen(code, '연결이 끊겼어요. 다시 들어가 주세요.');

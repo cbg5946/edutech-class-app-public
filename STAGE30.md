@@ -15,7 +15,7 @@
 | 남용 방지 | 1인 1표(규칙), 세션당 참여 200명, 코드 24시간 만료 |
 
 ## 효과음
-공통 `core/sfx.js`(PR 140)를 쓴다. 표가 들어올 때 `up`(150ms 안에 여러 표가 와도 한 번), 시작·다시 열기 `question`, 마감 `reveal`(교사), 학생이 보냈을 때 `done`. 켜짐/꺼짐은 `soundButton()`이며 다른 키트와 **같은 설정**(`localStorage['kit.sfx.muted']`)이라 한 곳에서 끄면 빠른 투표도 꺼진다. 학생 화면(`/v`)도 같은 파일을 쓴다.
+공통 `core/sfx.js`(PR 140)를 쓴다. 표가 들어올 때 `up`(150ms 안에 여러 표가 와도 한 번), 시작·다시 열기 `question`, 마감 `reveal`(교사), 학생이 보냈을 때 `done`. 켜짐/꺼짐은 `soundButton()`이며 다른 키트와 **같은 설정**(`localStorage['kit.sfx.muted']`)이라 한 곳에서 끄면 빠른 투표도 꺼진다. 학생 화면(`/v`)도 같은 파일을 쓰되, 이 기기에 저장한 설정이 없으면 **소리 꺼짐으로 시작**한다(`createSfx({ defaultMuted: true })`, 학생이 켜면 기억). 교사 키트는 기본 켜짐.
 
 ## 데이터
 - `pollCodes/{코드}` `{ wid, expiresAt }` — 서버 함수만

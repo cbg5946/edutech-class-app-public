@@ -23,10 +23,11 @@ export const SOUNDS = {
 };
 
 /** 효과음 장치. 시험에서는 storage·AC(소리 장치 흉내)를 넣어 쓴다 */
-export function createSfx({ storage = globalThis.localStorage, AC = globalThis.AudioContext || globalThis.webkitAudioContext, now = () => Date.now() } = {}) {
+/** defaultMuted: 이 기기에 켬/끔을 저장한 적이 없을 때 처음 상태(빠른 투표 학생 화면은 꺼 둔 채 시작) */
+export function createSfx({ storage = globalThis.localStorage, AC = globalThis.AudioContext || globalThis.webkitAudioContext, now = () => Date.now(), defaultMuted = false } = {}) {
   let ac = null;
   const lastAt = new Map();
-  const read = () => { try { return storage?.getItem(MUTE_KEY) === '1'; } catch { return false; } };
+  const read = () => { try { const v = storage?.getItem(MUTE_KEY); return v == null ? defaultMuted : v === '1'; } catch { return defaultMuted; } };
   let muted = read();
   const listeners = new Set();
   const wake = () => {
@@ -80,11 +81,11 @@ export function createSfx({ storage = globalThis.localStorage, AC = globalThis.A
 export const sfx = createSfx();
 
 /** "소리 켜짐/꺼짐" 버튼. 어느 키트에서 바꿔도 같은 설정이다. 화면을 닫을 때 button.dispose()를 부른다 */
-export function soundButton() {
-  const b = h('button', { type: 'button', class: 'btn ghost', 'data-test': 'sfx-mute', onclick: () => sfx.setMuted(!sfx.isMuted()) });
+export function soundButton(dev = sfx) {
+  const b = h('button', { type: 'button', class: 'btn ghost', 'data-test': 'sfx-mute', onclick: () => dev.setMuted(!dev.isMuted()) });
   const draw = (m) => { b.replaceChildren(iconEl(m ? 'volume-off' : 'volume', 20), m ? ' 소리 꺼짐' : ' 소리 켜짐'); b.setAttribute('aria-pressed', String(m)); };
-  draw(sfx.isMuted());
-  const off = sfx.onChange(draw);
+  draw(dev.isMuted());
+  const off = dev.onChange(draw);
   b.dispose = off;
   return b;
 }

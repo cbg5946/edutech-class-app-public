@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- 학생 앱 아이콘 원본(우리 반 학생): 올리브 바탕에 펼친 책과 연필. PNG는 scripts/make-icons.mjs로 만든다 -->
+  <rect width="512" height="512" rx="112" fill="#4b5a2c"/>
+  <g fill="#fff">
+    <path d="M256 150 C212 120 150 116 96 132 L96 372 C150 356 212 360 256 390 Z"/>
+    <path d="M256 150 C300 120 362 116 416 132 L416 372 C362 356 300 360 256 390 Z"/>
+  </g>
+  <g fill="none" stroke="#4b5a2c" stroke-width="14" stroke-linecap="round">
+    <path d="M140 190 C172 184 206 188 230 202"/>
+    <path d="M140 236 C172 230 206 234 230 248"/>
+    <path d="M282 202 C306 188 340 184 372 190"/>
+  </g>
+  <g transform="rotate(38 352 300)">
+    <rect x="336" y="232" width="32" height="150" rx="6" fill="#f2b98f"/>
+    <path d="M336 382 L352 416 L368 382 Z" fill="#fff"/>
+    <rect x="336" y="232" width="32" height="26" rx="6" fill="#4b5a2c" opacity=".35"/>
+  </g>
+</svg>
