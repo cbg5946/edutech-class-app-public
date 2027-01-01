@@ -1,0 +1,84 @@
+/* 룰렛 키트. 원판은 SVG라서 design.css의 "모서리 0" 규칙에 영향받지 않는다. 색은 DESIGN.md 토큰만 쓴다(밤 모드는 토큰이 바꿈). */
+.kit-shell:has(.rl) { height: 100vh; min-height: 0; }
+.kit-stage:has(.rl) { min-height: 0; overflow: hidden; align-items: stretch; justify-content: stretch; padding: .6rem; }
+.rl { flex: 1; min-height: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem); gap: 1rem; background: var(--paper); position: relative; }
+.rl-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+.rl-wheelbox { position: relative; flex: 1; width: 100%; min-height: 0; }
+.rl-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rl-w { stroke: var(--paper); stroke-width: 1; stroke-linejoin: round; }
+.rl-rim { fill: none; stroke: var(--ink); stroke-width: 1.6; }
+.rl-hub { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; }
+.rl-pointer { fill: var(--apricot); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+.rl-t { font-family: var(--font-sans); font-weight: 800; pointer-events: none; user-select: none; }
+/* 13색: 토큰과 토큰을 섞어 만든다. 어두운 면은 --primary-text, 밝은 면은 --ink 글자(밤 모드에서는 토큰이 같이 뒤집힌다) */
+.rl-c0 { fill: var(--olive); }       .rl-tc0 { fill: var(--primary-text); }
+.rl-c1 { fill: var(--apricot); }     .rl-tc1 { fill: #1f2417; }
+.rl-c2 { fill: var(--sat); }         .rl-tc2 { fill: var(--primary-text); }
+.rl-c3 { fill: var(--apricot-tint); } .rl-tc3 { fill: var(--ink); }
+.rl-c4 { fill: var(--apricot-deep); } .rl-tc4 { fill: var(--primary-text); }
+.rl-c5 { fill: var(--olive-tint); }  .rl-tc5 { fill: var(--ink); }
+.rl-c6 { fill: var(--sun); }   .rl-tc6 { fill: var(--primary-text); }
+.rl-c7 { fill: color-mix(in srgb, var(--apricot-tint) 70%, var(--apricot-deep)); } .rl-tc7 { fill: var(--ink); }
+.rl-c8 { fill: color-mix(in srgb, var(--olive), var(--sat)); } .rl-tc8 { fill: var(--primary-text); }
+.rl-c9 { fill: color-mix(in srgb, var(--sat) 30%, var(--paper)); } .rl-tc9 { fill: var(--ink); }
+.rl-c10 { fill: color-mix(in srgb, var(--olive), var(--apricot-deep)); } .rl-tc10 { fill: var(--primary-text); }
+.rl-c11 { fill: color-mix(in srgb, var(--sun) 25%, var(--paper)); } .rl-tc11 { fill: var(--ink); }
+.rl-c12 { fill: color-mix(in srgb, var(--sat), var(--apricot-deep)); } .rl-tc12 { fill: var(--primary-text); }
+/* 밤 모드: --apricot-deep이 --apricot과 같은 값이 되어 겹치므로, 겹치는 칸은 다른 섞음으로 바꾼다(글자색도 같이) */
+:root[data-theme="dark"] .rl-c4 { fill: color-mix(in srgb, var(--apricot) 45%, var(--paper)); } :root[data-theme="dark"] .rl-tc4 { fill: var(--ink); }
+:root[data-theme="dark"] .rl-c3 { fill: color-mix(in srgb, var(--apricot) 30%, var(--paper)); }  :root[data-theme="dark"] .rl-tc3 { fill: var(--ink); }
+:root[data-theme="dark"] .rl-c7 { fill: color-mix(in srgb, var(--sat) 60%, var(--paper)); }     :root[data-theme="dark"] .rl-tc7 { fill: var(--primary-text); }
+:root[data-theme="dark"] .rl-c11 { fill: color-mix(in srgb, var(--ink) 20%, var(--paper)); }    :root[data-theme="dark"] .rl-tc11 { fill: var(--ink); }
+:root[data-theme="dark"] .rl-c8 { fill: color-mix(in srgb, var(--olive) 45%, var(--paper)); }   :root[data-theme="dark"] .rl-tc8 { fill: var(--ink); }
+:root[data-theme="dark"] .rl-c10 { fill: color-mix(in srgb, var(--olive), var(--apricot)); }    :root[data-theme="dark"] .rl-tc10 { fill: var(--primary-text); }
+:root[data-theme="dark"] .rl-c12 { fill: color-mix(in srgb, var(--sun), var(--sat)); }          :root[data-theme="dark"] .rl-tc12 { fill: var(--primary-text); }
+.rl-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 2rem; font-size: clamp(1.2rem, 4vmin, 2.2rem); font-weight: 700; color: var(--ink-muted); border: 2px dotted var(--hairline); }
+.rl-empty[hidden] { display: none; }
+.rl-spinrow { display: flex; flex-direction: column; align-items: center; gap: .2rem; flex: none; }
+.rl-spin { min-width: 12rem; }
+.rl-hint { min-height: 1.4em; font-size: .9rem; }
+
+.rl-panel { min-height: 0; overflow-y: auto; border-left: var(--rule); padding-left: 1rem; display: flex; flex-direction: column; gap: .6rem; }
+.rl-tools { flex: none; }
+.rl-fields { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: .6rem; }
+.rl-fields:disabled { opacity: .6; }
+.rl-h { margin: .4rem 0 0; font-size: 1rem; padding-top: .5rem; border-top: var(--rule-faint); }
+.rl-h:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+.rl-add { width: 100%; resize: vertical; }
+.rl-list, .rl-history { list-style: none; margin: 0; padding: 0; }
+.rl-history { list-style: none; max-height: 14rem; overflow-y: auto; }
+.rl-history li { padding: .3rem 0; border-top: 1px dotted var(--hairline); }
+.rl-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .3rem 0; border-top: 1px dotted var(--hairline); }
+.rl-row.out .rl-text { text-decoration: line-through; color: var(--ink-muted); }
+.rl-text { flex: 1 1 5.5rem; min-width: 0; }
+.rl-sw { flex: none; width: 14px; height: 14px; }
+.rl-c-none { fill: none; stroke: var(--hairline); stroke-width: 2; }
+.rl-help { margin: 0; font-size: .85rem; }
+.rl-wl { display: flex; align-items: center; flex: none; }
+.rl-step { width: var(--tap); min-width: var(--tap); min-height: var(--tap); padding: 0; justify-content: center; }
+.rl-num { min-width: 2.2rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rl-pct { flex: none; margin-left: auto; width: 2.9rem; text-align: right; font-size: .85rem; line-height: 1.15; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.rl-badge { flex: none; width: 2.9rem; text-align: right; font-size: .75rem; font-weight: 700; color: var(--apricot-deep); }
+.rl-none { padding: .4rem 0; }
+.rl-opt { display: flex; align-items: center; gap: .4rem; min-height: var(--tap); }
+
+.rl-pop { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--paper) 88%, transparent); padding: 1rem; }
+.rl-pop-box { max-width: 100%; border: 2px solid var(--ink); background: var(--apricot-tint); padding: 2rem 3rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 1rem; animation: rl-pop .35s ease-out; }
+.rl-pop-label { font-weight: 700; letter-spacing: .1em; color: var(--apricot-ink); }
+.rl-pop-text { font-family: var(--font-serif); font-weight: 900; font-size: clamp(2.5rem, 13vmin, 10rem); line-height: 1.15; word-break: keep-all; overflow-wrap: anywhere; color: var(--ink); }
+@keyframes rl-pop { from { transform: scale(.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* 전체 화면: 원판을 가장 크게, 목록은 숨긴다 */
+.rl.full { padding: .8rem; grid-template-columns: minmax(0, 1fr); }
+.rl.full .rl-panel .rl-fields { display: none; }
+.rl.full .rl-panel { position: absolute; top: .8rem; right: .8rem; border: 0; padding: 0; overflow: visible; background: transparent; }
+
+/* 좁은 창·세로 화면: 원판 위, 목록 아래. 원판은 위에 붙어 있어 목록을 내려도 보인다(가중치를 바꾸며 볼 수 있게) */
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  .kit-stage:has(.rl) { overflow-y: auto; }
+  .rl { display: flex; flex-direction: column; flex: none; }   /* grid면 원판이 제 줄 안에서만 붙어 있어 목록을 내리면 사라진다 */
+  .rl-stage { position: sticky; top: 0; z-index: 2; flex: none; height: 52vh; min-height: 14rem; padding-bottom: .5rem; background: var(--paper); }
+  .rl-panel { border-left: 0; padding-left: 0; border-top: var(--rule); padding-top: .6rem; overflow: visible; }
+  .rl.full .rl-stage { position: static; flex: 1; height: auto; }
+}
+body.kit-window .rl-spin { min-height: 48px; }

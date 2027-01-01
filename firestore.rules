@@ -1,0 +1,928 @@
+rules_version = '2';
+
+// 에듀테크 학급 웹앱 Firestore 보안 규칙 (0단계 설계)
+// 원칙: 기본은 전부 거부. 아래에 적힌 경우만 허용.
+// 역할(role)과 학생번호(sid)는 서버 함수(Netlify Functions)가 Firebase Auth "custom claims"로만 넣는다.
+//   교사: role='teacher'
+//   학생: role='student', sid='s01' 형식
+//   학부모: role='parent', sid=자녀 sid, pv=학부모 코드 버전(재발급 시 증가), g=보호자 번호(1|2, 없으면 1), rel=관계(선택)
+// 서버 함수(Admin SDK)는 이 규칙을 거치지 않는다.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- 공통 함수 ----------
+    function signedIn() { return request.auth != null; }
+    function claim(k, d) { return request.auth.token.get(k, d); }
+    function isTeacher() { return signedIn() && claim('role', '') == 'teacher'; }
+    // 접속 닫기(26단계): gate/students.open == false 이면 학생·학부모 전부, 학생 문서가 active == false 이면 그 학생이 즉시 막힌다.
+    // 로그인 토큰은 계정을 막아도 최대 1시간 남으므로 규칙에서도 막는다. 교사는 영향 없음. 문서가 없으면 열려 있는 것.
+    function gateOpen() {
+      return !exists(/databases/$(database)/documents/gate/students)
+        || get(/databases/$(database)/documents/gate/students).data.get('open', true) == true;
+    }
+    function studentLive(sid) {
+      return gateOpen() && (!exists(/databases/$(database)/documents/students/$(sid))
+        || get(/databases/$(database)/documents/students/$(sid)).data.get('active', true) != false);
+    }
+    function isStudent() { return signedIn() && claim('role', '') == 'student' && studentLive(mySid()); }
+    function mySid() { return claim('sid', ''); }
+    function isStudentOf(sid) { return isStudent() && mySid() == sid; }
+    // 학부모: 코드가 재발급/만료되면 parentAccess의 v가 바뀌어 즉시 차단된다.
+    // 보호자 1은 parentAccess/{sid}, 보호자 2는 parentAccess/{sid}_2 (보호자마다 따로 막을 수 있다, 10단계)
+    function myAccessId(sid) { return claim('g', 1) == 2 ? sid + '_2' : sid; }
+    function isParentOf(sid) {
+      let a = get(/databases/$(database)/documents/parentAccess/$(myAccessId(sid))).data;
+      return signedIn() && claim('role', '') == 'parent' && mySid() == sid
+        && a.v == claim('pv', -1) && a.expiresAt > request.time && gateOpen();
+    }
+    // 공개됨 + 마감 안 함 + 마감 시각 전(없으면 무기한)
+    function worksheetOpen(wid) {
+      let w = get(/databases/$(database)/documents/worksheets/$(wid)).data;
+      return w.published == true && w.get('closed', false) == false
+        && (w.get('dueAt', null) == null || request.time < w.dueAt);
+    }
+
+    // ---------- 학급 설정 · 탭 ----------
+    match /settings/{doc} {
+      allow read: if isTeacher() || isStudent();
+      allow write: if isTeacher();
+    }
+    // 탭: 교사가 만든다. 학생은 roles에 'student'가 들어간 공개 탭만 읽는다(3단계부터).
+    // 학생 목록 조회는 where('roles','array-contains','student') 필수.
+    function validTab(d) {
+      return d.keys().hasOnly(['name', 'icon', 'order', 'features', 'roles', 'updatedAt'])
+        && d.keys().hasAll(['name', 'icon', 'order', 'features', 'roles'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 20
+        && d.icon is string && d.icon.size() >= 1 && d.icon.size() <= 8
+        && d.order is number
+        && d.features is list && d.features.size() <= 24
+        && (d.roles == ['teacher'] || d.roles == ['teacher', 'student']);
+    }
+    function tabIsPublic(tabId) {
+      return 'student' in get(/databases/$(database)/documents/tabs/$(tabId)).data.roles;
+    }
+    match /tabs/{tabId} {
+      allow read: if isTeacher() || (isStudent() && 'student' in resource.data.roles);
+      allow create, update: if isTeacher() && validTab(request.resource.data);
+      allow delete: if isTeacher();
+    }
+
+    // ---------- 키트 즐겨찾기 배치 ----------
+    // 키트 즐겨찾기는 교사 전용. 교사 본인 문서만, 필드와 개수(최대 24)를 제한한다.
+    match /userPrefs/{uid} {
+      function isOwner() { return isTeacher() && request.auth.uid == uid; }
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['favorites', 'shortcuts', 'updatedAt'])
+        && (!('favorites' in request.resource.data) || (request.resource.data.favorites is list && request.resource.data.favorites.size() <= 24))
+        && (!('shortcuts' in request.resource.data) || (request.resource.data.shortcuts is list && request.resource.data.shortcuts.size() <= 24));
+    }
+
+    // ---------- 화면 잠금 설정: 교사 본인만 (PIN 원문은 저장하지 않고 해시만) ----------
+    match /lockPrefs/{uid} {
+      function isOwner() { return isTeacher() && request.auth.uid == uid; }
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasOnly(['pinHash', 'minutes', 'updatedAt'])
+        && request.resource.data.get('pinHash', '') is string && request.resource.data.get('pinHash', '').size() <= 64
+        && request.resource.data.get('minutes', 0) is int && request.resource.data.get('minutes', 0) >= 0 && request.resource.data.get('minutes', 0) <= 240;
+    }
+
+    // ---------- 일정 (메인 달력): 교사 전용 ----------
+    // date 'YYYY-MM-DD', time 자유 입력(0~20자), title 1~40자, type은 정해진 업무 중 하나
+    function validEvent(d) {
+      // gcalId·gcalCal: 구글 캘린더에서 가져온 일정 표시(core/gcal.js)
+      return d.keys().hasOnly(['date', 'time', 'title', 'type', 'gcalId', 'gcalCal', 'gcalList', 'gcalDonePending', 'src', 'batch', 'done', 'shared', 'updatedAt'])
+        && d.keys().hasAll(['date', 'time', 'title', 'type'])
+        && d.get('done', false) is bool && d.get('shared', false) is bool
+        && d.get('gcalId', '') is string && d.get('gcalId', '').size() <= 1000
+        && d.get('gcalCal', '') is string && d.get('gcalCal', '').size() <= 16
+        // gcalList·gcalDonePending: 구글 할 일(core/gcal.js). 할 일 목록 ID, 앱에서 바꾼 완료를 구글에 아직 못 보냄
+        && d.get('gcalList', '') is string && d.get('gcalList', '').size() <= 300 && d.get('gcalDonePending', false) is bool
+        // src·batch: 교육과정 파일에서 가져온 일정 표시(core/curriculumui.js, STAGE16.md). 묶음 취소에 쓴다.
+        && d.get('src', 'curriculum') == 'curriculum' && d.get('batch', '') is string && d.get('batch', '').size() <= 30
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.time is string && d.time.size() <= 20
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 40
+        && d.type in ['수업', '회의', '행사', '평가', '상담', '출장', '연수', '기타', '휴업'];
+    }
+    match /events/{eventId} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validEvent(request.resource.data);
+    }
+    // 학생·학부모에게 보이기로 한 일정의 사본(core/schedule.js syncShared). events는 교사 전용이라 완료 표시·개인 할 일은 여기 없다.
+    // 읽기는 날짜 범위 질의로(학부모는 자기 코드가 유효할 때만).
+    match /sharedEvents/{eventId} {
+      allow read: if isTeacher() || isStudent() || (signedIn() && claim('role', '') == 'parent' && isParentOf(claim('sid', '')));
+      allow delete: if isTeacher();
+      allow create, update: if isTeacher()
+        && request.resource.data.keys().hasOnly(['date', 'time', 'title', 'type', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['date', 'time', 'title', 'type'])
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.time is string && request.resource.data.time.size() <= 20
+        && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 40
+        && request.resource.data.type in ['수업', '회의', '행사', '평가', '상담', '출장', '연수', '기타', '휴업'];
+    }
+
+    // ---------- 홈 '이번 주 할 일'의 개인 할 일: 교사 전용 (학생·학부모는 읽지도 쓰지도 못함) ----------
+    // week = 그 주 일요일 'YYYY-MM-DD', title 1~40자, done 완료 여부
+    match /weekTodos/{todoId} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher()
+        && request.resource.data.keys().hasOnly(['title', 'week', 'done', 'createdAt'])
+        && request.resource.data.keys().hasAll(['title', 'week', 'done'])
+        && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 40
+        && request.resource.data.week is string && request.resource.data.week.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.done is bool;
+    }
+
+    // ---------- 출결 기록 (13단계, STAGE13.md): 교사만. 학생·학부모는 읽지도 쓰지도 못한다(건강 사유 포함, 민감 정보) ----------
+    // attendance/{날짜}_{sid}: 예외(결석·지각·조퇴·결과)만 저장, 하루 1~2건. attendanceDays/{날짜}: 출결 확정·예외 수업일 표시.
+    function validAttItem(i) {
+      return i is map && i.keys().hasOnly(['kind', 'reason', 'periods', 'memo'])
+        && i.keys().hasAll(['kind', 'reason', 'periods', 'memo'])
+        && i.kind in ['absent', 'late', 'early', 'part'] && i.reason in ['sick', 'unexcused', 'other', 'approved']
+        && i.periods is list && i.periods.size() <= 8 && i.periods.hasOnly([1, 2, 3, 4, 5, 6, 7, 8])
+        && (i.kind == 'absent' ? i.periods.size() == 0 : (i.periods.size() >= 1 && (i.kind == 'part' || i.periods.size() == 1)))
+        && i.memo is string && i.memo.size() <= 50;
+    }
+    function validAttendance(d, id) {
+      return d.keys().hasOnly(['date', 'sid', 'items', 'updatedAt']) && d.keys().hasAll(['date', 'sid', 'items'])
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.sid is string && d.sid.matches('^s[0-9]{2}$')
+        && id == d.date + '_' + d.sid
+        && d.get('updatedAt', request.time) == request.time
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 2
+        && validAttItem(d.items[0])
+        && (d.items.size() == 1 || (validAttItem(d.items[1]) && d.items[0].kind != d.items[1].kind
+            && d.items[0].kind != 'absent' && d.items[1].kind != 'absent'));
+    }
+    function validAttDay(d, id) {
+      return d.keys().hasOnly(['date', 'confirmedAt', 'extra', 'updatedAt']) && d.keys().hasAll(['date'])
+        && d.date is string && d.date == id && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (d.get('confirmedAt', null) == null || d.confirmedAt is timestamp)
+        && d.get('extra', false) is bool
+        && d.get('updatedAt', request.time) == request.time;
+    }
+    match /attendance/{id} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validAttendance(request.resource.data, id);
+    }
+    match /attendanceDays/{id} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validAttDay(request.resource.data, id);
+    }
+
+    // ---------- 예산 관리 (24단계, STAGE24.md): 교사만. 학생·학부모는 읽지도 쓰지도 못한다 ----------
+    // budgetItems/{b001…}: 예산 파일의 항목 한 줄(금액은 원 단위 정수). budgetUses/{자동 ID}: 앱에 입력한 사용 내역. budgetMeta/current: 올린 파일 정보.
+    function budgetMoney(n) { return n is int && n >= -100000000000 && n <= 100000000000; }
+    function validBudgetItem(d, id) {
+      return d.keys().hasOnly(['year', 'order', 'key', 'path', 'project', 'name', 'category', 'basis', 'amount', 'fileUsed', 'updatedAt'])
+        && d.keys().hasAll(['year', 'order', 'key', 'path', 'project', 'name', 'category', 'basis', 'amount', 'fileUsed'])
+        && id.matches('^b[0-9]{3}$')
+        && d.year is int && d.year >= 2000 && d.year <= 2100
+        && d.order is int && d.order >= 0 && d.order < 300
+        && d.key is string && d.key.size() <= 600
+        && d.path is list && d.path.size() <= 8
+        && d.project is string && d.project.size() <= 200
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 400
+        && d.category is string && d.category.size() >= 1 && d.category.size() <= 100
+        && d.basis is string && d.basis.size() <= 600
+        && budgetMoney(d.amount) && d.amount >= 0 && budgetMoney(d.fileUsed)
+        && d.get('updatedAt', request.time) == request.time;
+    }
+    function validBudgetUse(d) {
+      return d.keys().hasOnly(['iid', 'key', 'date', 'amount', 'note', 'applied', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['iid', 'key', 'date', 'amount', 'note', 'applied'])
+        && d.iid is string && d.iid.size() <= 10
+        && d.key is string && d.key.size() <= 600
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && budgetMoney(d.amount) && d.amount >= 1
+        && d.note is string && d.note.size() <= 40
+        && d.applied is bool
+        && d.get('createdAt', request.time) is timestamp
+        && d.get('updatedAt', request.time) == request.time;
+    }
+    function validBudgetMeta(d, id) {
+      return id == 'current'
+        && d.keys().hasOnly(['fileName', 'year', 'itemCount', 'budget', 'fileUsed', 'uploadedAt'])
+        && d.keys().hasAll(['fileName', 'year', 'itemCount', 'budget', 'fileUsed'])
+        && d.fileName is string && d.fileName.size() <= 200
+        && d.year is int && d.year >= 2000 && d.year <= 2100
+        && d.itemCount is int && d.itemCount >= 0 && d.itemCount <= 300
+        && budgetMoney(d.budget) && budgetMoney(d.fileUsed)
+        && d.get('uploadedAt', request.time) == request.time;
+    }
+    match /budgetItems/{id} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validBudgetItem(request.resource.data, id);
+    }
+    match /budgetUses/{id} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validBudgetUse(request.resource.data);
+    }
+    match /budgetMeta/{id} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validBudgetMeta(request.resource.data, id);
+    }
+
+    // ---------- 학생 명단 (번호·별칭만) ----------
+    match /students/{sid} {
+      allow read: if isTeacher() || isStudentOf(sid);
+      allow write: if isTeacher();
+    }
+
+    // ---------- 학생 비밀번호: 교사만 읽기, 쓰기는 서버 함수(students-admin)만 ----------
+    match /studentSecrets/{sid} {
+      allow read: if isTeacher();
+      allow write: if false;
+    }
+
+    // ---------- 학부모 코드: 서버 함수 전용 ----------
+    match /parentCodes/{codeHash} {
+      allow read, write: if false;
+    }
+    match /parentAccess/{sid} {
+      allow read: if isTeacher();
+      allow write: if false;
+    }
+    // 학부모 코드 원문: 교사가 카드를 다시 인쇄할 수 있게 교사만 읽는다(5단계, 학생 비밀번호와 같은 방식).
+    match /parentSecrets/{sid} {
+      allow read: if isTeacher();
+      allow write: if false;
+    }
+
+    // ---------- 학습지 ----------
+    // 문항(정답 없음). 학생은 공개된 학습지만. 목록 조회 시 where('published','==',true) 필수.
+    function validWorksheet(d) {
+      return d.keys().hasOnly(['title', 'intro', 'published', 'closed', 'dueAt', 'files', 'questions', 'parentVisible', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['title', 'published', 'questions'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 60
+        && d.get('intro', '') is string && d.get('intro', '').size() <= 1000
+        && d.published is bool && d.get('closed', false) is bool && d.get('parentVisible', false) is bool
+        && (d.get('dueAt', null) == null || d.dueAt is timestamp)
+        && d.questions is list && d.questions.size() <= 50
+        && d.get('files', []) is list && d.get('files', []).size() <= 5;
+    }
+    match /worksheets/{wid} {
+      // 학부모: 교사가 '학부모에게도 보이기'를 켠 것만(5단계). 목록 조회는 where('parentVisible','==',true) 필수.
+      allow read: if isTeacher() || (isStudent() && resource.data.published == true)
+        || (resource.data.get('parentVisible', false) == true && isParentOf(claim('sid', '')));
+      allow create, update: if isTeacher() && validWorksheet(request.resource.data);
+      allow delete: if isTeacher();
+    }
+    // 정답·채점 기준: 교사 전용
+    match /answerKeys/{wid} {
+      allow read, write: if isTeacher();
+    }
+
+    // ---------- 학생 답안 ----------
+    // 문서 ID = '{wid}_{sid}'. 학생은 공개·진행 중인 학습지에 본인 답안만 작성/수정.
+    // 교사가 status='locked'로 바꾸면 학생 수정 불가.
+    match /submissions/{subId} {
+      function validStudentWrite() {
+        let d = request.resource.data;
+        return isStudent()
+          && d.sid == mySid()
+          && subId == d.wid + '_' + mySid()
+          && d.keys().hasOnly(['wid', 'sid', 'answers', 'status', 'updatedAt'])
+          && d.status in ['draft', 'submitted']
+          && d.answers is map && d.answers.size() <= 50
+          && d.updatedAt == request.time
+          && worksheetOpen(d.wid);
+      }
+      // 아직 없는 본인 답안도 조회할 수 있도록 문서 ID로 판별
+      allow get: if isTeacher() || (isStudent() && subId.matches('^[A-Za-z0-9]+_' + mySid() + '$'));
+      // 목록 조회는 where('sid','==', 내 sid) 조건이 있어야 허용
+      allow list: if isTeacher() || (isStudent() && resource.data.sid == mySid());
+      allow create: if isTeacher() || validStudentWrite();
+      allow update: if isTeacher()
+        || (validStudentWrite()
+            && resource.data.sid == mySid()
+            && resource.data.wid == request.resource.data.wid
+            && resource.data.status != 'locked');
+      allow delete: if isTeacher();
+    }
+
+    // ---------- 채점 결과 ----------
+    // 문서 ID = '{wid}_{sid}'. 교사가 released=true로 돌려준 것만 학생이 본다.
+    match /results/{rid} {
+      // 학부모(5단계): 문서 하나씩 get만(ID = '{wid}_{자녀 sid}'). 돌려준 것 + 그 학습지가 학부모 공개일 때만. 목록 조회는 불가.
+      allow get: if isTeacher()
+        || (isStudent() && resource.data.sid == mySid() && resource.data.released == true)
+        || (resource.data.released == true && isParentOf(resource.data.sid)
+            && get(/databases/$(database)/documents/worksheets/$(resource.data.wid)).data.get('parentVisible', false) == true);
+      allow list: if isTeacher()
+        || (isStudent() && resource.data.sid == mySid() && resource.data.released == true);
+      allow write: if isTeacher();
+    }
+
+    // ---------- 알림장 (STAGE15.md): 날짜 하나 = 문서 하나 diary/{YYYY-MM-DD} ----------
+    // items: [{id, cat, text}] 최대 20개(규칙에는 반복문이 없고 식 수 제한이 있어 앞 10개만 형식을 검사한다. 20개 제한·정리는 화면이 한다). cat: 준비물·숙제·전달사항·시간표 변경. 교사만 쓴다.
+    // 학생·학부모는 published == true인 것만 문서 하나씩 get으로 읽는다(목록 조회는 where('published','==',true) 필수).
+    function validDiaryItem(i) {
+      return i is map && i.keys().hasOnly(['id', 'cat', 'text']) && i.keys().hasAll(['id', 'cat', 'text'])
+        && i.id is string && i.id.size() >= 1 && i.id.size() <= 12
+        && i.cat in ['prep', 'homework', 'notice', 'change']
+        && i.text is string && i.text.size() >= 1 && i.text.size() <= 200;
+    }
+    function validDiary(d, id) {
+      return d.keys().hasOnly(['date', 'items', 'published', 'updatedAt']) && d.keys().hasAll(['date', 'items', 'published'])
+        && d.date is string && d.date == id && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.items is list && d.items.size() <= 20
+        && (d.items.size() == 0 || validDiaryItem(d.items[0]))
+        && (d.items.size() < 2 || validDiaryItem(d.items[1]))
+        && (d.items.size() < 3 || validDiaryItem(d.items[2]))
+        && (d.items.size() < 4 || validDiaryItem(d.items[3]))
+        && (d.items.size() < 5 || validDiaryItem(d.items[4]))
+        && (d.items.size() < 6 || validDiaryItem(d.items[5]))
+        && (d.items.size() < 7 || validDiaryItem(d.items[6]))
+        && (d.items.size() < 8 || validDiaryItem(d.items[7]))
+        && (d.items.size() < 9 || validDiaryItem(d.items[8]))
+        && (d.items.size() < 10 || validDiaryItem(d.items[9]))
+                && d.published is bool
+        && d.get('updatedAt', request.time) == request.time;
+    }
+    function diaryReader(d) {
+      return d.published == true && (isStudent() || (signedIn() && claim('role', '') == 'parent' && isParentOf(claim('sid', ''))));
+    }
+    match /diary/{date} {
+      allow get, list: if isTeacher() || diaryReader(resource.data);
+      allow create, update: if isTeacher() && validDiary(request.resource.data, date);
+      allow delete: if isTeacher();
+    }
+
+    // ---------- 공지사항 (8단계, STAGE8.md) ----------
+    // notices: 교사가 쓴다. 학부모는 공개된 것 중 '학급 전체'이거나 자녀가 대상에 든 것만 읽는다.
+    //   목록 조회는 두 번으로 나눈다: where('published','==',true)+where('audience','==','all'),
+    //   where('published','==',true)+where('sids','array-contains', 자녀 sid). (전체 공지는 sids가 빈 목록)
+    // form: { fields:[{id,label,type,options,required}], signature } 또는 없음(읽기만 하는 공지)
+    function validNotice(d) {
+      return d.keys().hasOnly(['title', 'body', 'audience', 'sids', 'files', 'published', 'dueAt', 'form', 'lastPushAt', 'pushCount', 'kind', 'termReportLink', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['title', 'audience', 'sids', 'published'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 60
+        && d.get('body', '') is string && d.get('body', '').size() <= 3000
+        && d.audience in ['all', 'some']
+        && d.sids is list && d.sids.size() <= 99 && (d.audience == 'some' || d.sids.size() == 0)
+        && d.get('files', []) is list && d.get('files', []).size() <= 5
+        && d.published is bool
+        && d.get('kind', 'normal') in ['normal', 'termreport']
+        && (d.get('termReportLink', null) == null || (d.get('kind', 'normal') == 'termreport' && d.termReportLink is map && d.termReportLink.keys().hasOnly(['term'])))
+        && (d.get('dueAt', null) == null || d.dueAt is timestamp)
+        && (d.get('form', null) == null || (d.form is map
+            && d.form.keys().hasOnly(['fields', 'signature'])
+            && d.form.fields is list && d.form.fields.size() <= 30
+            && d.form.signature is bool));
+    }
+    function noticeData(nid) { return get(/databases/$(database)/documents/notices/$(nid)).data; }
+    // 이 학부모 자녀가 볼 수 있는 공지인가(공개됨 + 학급 전체이거나 대상에 포함)
+    function noticeFor(n, sid) { return n.published == true && (n.audience == 'all' || sid in n.sids); }
+    // 제출을 받는 중인가: 서식이 있고, 마감 전(없으면 무기한)
+    function noticeAccepts(n) {
+      return n.get('form', null) != null && (n.get('dueAt', null) == null || request.time < n.dueAt);
+    }
+    match /notices/{nid} {
+      allow get: if isTeacher() || (resource.data.published == true && isParentOf(claim('sid', ''))
+        && (resource.data.audience == 'all' || claim('sid', '') in resource.data.sids));
+      allow list: if isTeacher() || (resource.data.published == true && isParentOf(claim('sid', ''))
+        && (resource.data.audience == 'all' || claim('sid', '') in resource.data.sids));
+      allow create, update: if isTeacher() && validNotice(request.resource.data);
+      allow delete: if isTeacher();
+    }
+
+    // parentSeen/{sid}(보호자 1), {sid}_2(보호자 2): 학부모 앱 "새 소식(N)"에서 마지막으로 본 시각. 본인 문서만 읽고 쓴다.
+    // studentSeen/{sid}: 학생 앱 "새 소식(N)"에서 마지막으로 본 시각(알림장·학습지·단원평가·이야기). 본인 문서만 읽고 쓴다.
+    match /studentSeen/{id} {
+      allow read: if isTeacher() || isStudentOf(id);
+      allow create, update: if isStudentOf(id)
+        && request.resource.data.keys().hasOnly(['sid', 'seen', 'updatedAt'])
+        && request.resource.data.sid == id
+        && request.resource.data.seen is map && request.resource.data.seen.keys().hasOnly(['diary', 'ws', 'exam', 'story'])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isTeacher();
+    }
+
+    // gate/students: 학생·학부모 접속 열기/닫기(학년 마감~새 학년 열기). 로그인한 누구나 읽어 "닫혀 있음" 안내를 보이고, 쓰기는 교사만.
+    match /gate/{doc} {
+      allow read: if signedIn();
+      allow write: if isTeacher() && doc == 'students'
+        && request.resource.data.keys().hasOnly(['open', 'updatedAt'])
+        && request.resource.data.open is bool && request.resource.data.updatedAt == request.time;
+    }
+
+    // privacy/notice: 처리방침에 들어갈 설치자 정보(학교·담당자·연락처 등, 26단계). 교사가 쓰고 교사·학생·학부모가 읽는다.
+    match /privacy/{doc} {
+      allow read: if isTeacher() || isStudent() || isParentOf(mySid());
+      allow write: if isTeacher()
+        && request.resource.data.keys().hasOnly(['school', 'teacher', 'officer', 'contact', 'retention', 'region', 'aiOn', 'aiPaid', 'updatedAt'])
+        && request.resource.data.school is string && request.resource.data.school.size() <= 40
+        && request.resource.data.teacher is string && request.resource.data.teacher.size() <= 20
+        && request.resource.data.officer is string && request.resource.data.officer.size() <= 40
+        && request.resource.data.contact is string && request.resource.data.contact.size() <= 80
+        && request.resource.data.retention is string && request.resource.data.retention.size() <= 120
+        && request.resource.data.region is string && request.resource.data.region.size() <= 40
+        && request.resource.data.aiOn is bool && request.resource.data.aiPaid is bool;
+    }
+
+    // consents/{sid}(보호자 1), {sid}_2(보호자 2): 보호자의 자녀 정보 처리 동의 기록. 본인 것만 쓰고, 이름·서명은 저장하지 않는다. 교사는 읽기·삭제(새 학년 초기화).
+    match /consents/{id} {
+      allow read: if isTeacher() || (isParentOf(mySid()) && id == myAccessId(mySid()));
+      allow create, update: if isParentOf(mySid()) && id == myAccessId(mySid())
+        && request.resource.data.keys().hasOnly(['sid', 'g', 'v', 'agreed', 'at'])
+        && request.resource.data.sid == mySid()
+        && request.resource.data.g == claim('g', 1)
+        && request.resource.data.v is int && request.resource.data.agreed is bool
+        && request.resource.data.at == request.time;
+      allow delete: if isTeacher();
+    }
+
+    match /parentSeen/{id} {
+      allow read: if isTeacher() || (isParentOf(claim('sid', '')) && id == myAccessId(claim('sid', '')));
+      allow create, update: if isParentOf(claim('sid', '')) && id == myAccessId(claim('sid', ''))
+        && request.resource.data.keys().hasOnly(['sid', 'seen', 'updatedAt'])
+        && request.resource.data.sid == claim('sid', '')
+        && request.resource.data.seen is map && request.resource.data.seen.keys().hasOnly(['diary', 'reports', 'ws', 'term'])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isTeacher();
+    }
+
+    // noticeReads/{nid}_{sid}(보호자 1), {nid}_{sid}_2(보호자 2): 보호자가 공지를 열면 한 번 기록한다(고치지 못함, 첫 열람 시각이 남는다).
+    match /noticeReads/{rid} {
+      // 아직 없는 본인 문서도 get으로 확인할 수 있도록 문서 ID로 판별한다(같은 학생의 다른 보호자 기록도 볼 수 있다)
+      allow get: if isTeacher() || (isParentOf(claim('sid', '')) && rid.matches('^[A-Za-z0-9]+_' + claim('sid', '') + '(_2)?$'));
+      allow list: if isTeacher() || (isParentOf(claim('sid', '')) && resource.data.sid == claim('sid', ''));
+      allow create: if isTeacher()
+        || (isParentOf(claim('sid', ''))
+            && request.resource.data.keys().hasOnly(['nid', 'sid', 'g', 'rel', 'readAt'])
+            && request.resource.data.sid == claim('sid', '')
+            && request.resource.data.get('g', 1) == claim('g', 1) && request.resource.data.get('rel', '') == claim('rel', '')
+            && rid == request.resource.data.nid + '_' + myAccessId(claim('sid', ''))
+            && request.resource.data.readAt == request.time
+            && noticeFor(noticeData(request.resource.data.nid), claim('sid', '')));
+      allow update, delete: if isTeacher();
+    }
+
+    // noticeReplies/{nid}_{sid}: 학부모 제출(답 + 손글씨 서명). 학생당 1건이라 보호자 누구든 내고 고칠 수 있다(g·rel = 마지막에 낸 보호자).
+    // 마감 전까지 고칠 수 있고 마감 뒤에는 교사만(대리 제출·수정).
+    //   sign = { pen, w, h } (펜 형식, core/pen.js). 서식이 서명을 요구하면 학부모 제출에는 서명이 있어야 한다.
+    match /noticeReplies/{rid} {
+      function validReply(d, n) {
+        return d.keys().hasOnly(['nid', 'sid', 'g', 'rel', 'answers', 'sign', 'by', 'submittedAt', 'updatedAt'])
+          && d.keys().hasAll(['nid', 'sid', 'answers', 'by', 'submittedAt', 'updatedAt'])
+          && d.answers is map && d.answers.size() <= 30
+          && d.updatedAt == request.time
+          && (d.get('sign', null) == null || (d.sign is map && d.sign.keys().hasOnly(['pen', 'w', 'h'])
+              && d.sign.pen is string && d.sign.pen.size() > 0 && d.sign.pen.size() <= 150000
+              && d.sign.w is number && d.sign.h is number))
+          && (n.form.signature != true || d.get('sign', null) != null);
+      }
+      function parentWrite() {
+        let d = request.resource.data;
+        let n = noticeData(d.nid);
+        return isParentOf(claim('sid', ''))
+          && d.sid == claim('sid', '') && d.by == 'parent'
+          && d.get('g', 1) == claim('g', 1) && d.get('rel', '') == claim('rel', '')
+          && rid == d.nid + '_' + claim('sid', '')
+          && noticeFor(n, claim('sid', '')) && noticeAccepts(n)
+          && validReply(d, n);
+      }
+      // 아직 없는 본인 문서도 get으로 확인할 수 있도록 문서 ID('{nid}_{sid}')로 판별한다
+      allow get: if isTeacher() || (isParentOf(claim('sid', '')) && rid.matches('^[A-Za-z0-9]+_' + claim('sid', '') + '$'));
+      allow list: if isTeacher() || (isParentOf(claim('sid', '')) && resource.data.sid == claim('sid', ''));
+      allow create: if (isTeacher() && request.resource.data.by == 'teacher'
+            && request.resource.data.keys().hasOnly(['nid', 'sid', 'answers', 'sign', 'by', 'submittedAt', 'updatedAt'])
+            && request.resource.data.answers is map && request.resource.data.answers.size() <= 30)
+        || (parentWrite() && request.resource.data.submittedAt == request.time);
+      allow update: if (isTeacher() && request.resource.data.keys().hasOnly(['nid', 'sid', 'g', 'rel', 'answers', 'sign', 'by', 'submittedAt', 'updatedAt'])
+            && request.resource.data.answers is map && request.resource.data.answers.size() <= 30)
+        || (parentWrite() && resource.data.by == 'parent'
+            && request.resource.data.submittedAt == resource.data.submittedAt
+            && request.resource.data.nid == resource.data.nid);
+      allow delete: if isTeacher();
+    }
+
+    // 푸시 알림 토큰(기기 주소): 서버 함수만. 교사에게는 학생별 기기 수만 보인다.
+    match /pushTokens/{id} {
+      allow read, write: if false;
+    }
+    match /pushDevices/{sid} {
+      allow read: if isTeacher();
+      allow write: if false;
+    }
+
+    // ---------- AI 채점 제안 원본: 교사 전용 (4단계) ----------
+    // 문서 ID = '{wid}_{qid}'. 학생에게는 교사가 적용해 돌려준 점수·피드백(results)만 간다.
+    match /aiSuggestions/{id} {
+      allow read, write: if isTeacher();
+    }
+
+    // ---------- 성취기준 목록: 교사 전용 (4단계) ----------
+    function validCriterion(d) {
+      return d.keys().hasOnly(['subject', 'code', 'text', 'curriculum', 'origin', 'updatedAt'])
+        && d.get('origin', '') is string && d.get('origin', '').size() <= 10
+        && d.get('curriculum', '2022') is string && d.get('curriculum', '2022').size() <= 10
+        && d.text is string && d.text.size() >= 1 && d.text.size() <= 200
+        && d.get('subject', '') is string && d.get('subject', '').size() <= 10
+        && d.get('code', '') is string && d.get('code', '').size() <= 20;
+    }
+    match /criteria/{cid} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validCriterion(request.resource.data);
+    }
+
+    // ---------- 학생별 수준 요약 (학생 내 화면, 5단계 학부모 화면) ----------
+    // 학생 목록 조회는 하지 않는다(본인 문서 하나만 get). 공개 안 된 것은 거부.
+
+    match /summaries/{sid} {
+      allow read: if isTeacher()
+        || (resource.data.released == true && (isStudentOf(sid) || isParentOf(sid)));
+      allow write: if isTeacher();
+    }
+
+    // ---------- 교우 관계 조사 (12단계, STAGE12.md) ----------
+    // 회차: 교사가 만들고, 학생은 열린 회차(제목·문항 문구·학급 목록)만 읽는다. 목록 조회는 where('status','==','open') 필수.
+    // 응답(surveyPeers 친구 선택·소속감, surveyCare 마음 체크·글)과 신호(surveyFlags)는 교사만 읽는다.
+    // 학생의 응답 저장은 서버 함수(survey-submit)만 한다(규칙으로는 쓰지 못함). 학생은 자기 응답도 다시 읽지 못한다. 학부모는 어떤 경로로도 못 읽는다.
+    function validRound(d) {
+      return d.keys().hasOnly(['title', 'band', 'qv', 'status', 'candidates', 'pickMax', 'openedAt', 'closedAt', 'dueAt', 'consent', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['title', 'band', 'qv', 'status', 'candidates'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 40
+        && d.band in ['low', 'mid', 'high', 'sec']
+        && d.qv is int
+        && d.status in ['open', 'closed']
+        && d.candidates is list && d.candidates.size() <= 99
+        && d.get('pickMax', 3) is int && d.get('pickMax', 3) >= 2 && d.get('pickMax', 3) <= 5
+        && (d.get('dueAt', null) == null || d.dueAt is timestamp)
+        && d.get('consent', false) is bool;
+    }
+    match /surveyRounds/{rid} {
+      allow read: if isTeacher() || (isStudent() && resource.data.status == 'open');
+      allow create, update: if isTeacher() && validRound(request.resource.data);
+      allow delete: if isTeacher();
+    }
+    match /surveyPeers/{id} {
+      allow read, delete: if isTeacher();
+      allow write: if false;
+    }
+    // 교사는 '글만 지우기'(msg 비우기)만 고칠 수 있다
+    match /surveyCare/{id} {
+      allow read, delete: if isTeacher();
+      allow update: if isTeacher()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['msg', 'textCleared'])
+        && request.resource.data.get('msg', '') == '';
+      allow create: if false;
+    }
+    // 신호: 서버 함수가 만들고, 교사가 '확인함'(ack)만 바꾼다
+    match /surveyFlags/{id} {
+      allow read, delete: if isTeacher();
+      allow update: if isTeacher()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ack', 'ackAt']);
+      allow create: if false;
+    }
+    // 교사 확인 기록: 학생별 한 문서, 메모 200자
+    function validFollow(d) {
+      return d.keys().hasOnly(['sid', 'status', 'note', 'updatedAt'])
+        && d.keys().hasAll(['sid', 'status'])
+        && d.status in ['new', 'checked', 'talked', 'watching', 'done']
+        && d.get('note', '') is string && d.get('note', '').size() <= 200;
+    }
+    match /surveyFollow/{sid} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validFollow(request.resource.data) && request.resource.data.sid == sid;
+    }
+    // ---------- 학생 관찰 누가기록(14단계): 교사만 ----------
+    function validNote(d) {
+      return d.keys().hasOnly(['sid', 'date', 'area', 'text', 'star', 'src', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['sid', 'date', 'area', 'text', 'star'])
+        && d.sid is string && d.sid.matches('^s[0-9]{2}$')
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.area is string && d.area.size() >= 1 && d.area.size() <= 20
+        && d.text is string && d.text.size() >= 1 && d.text.size() <= 300
+        && d.star is bool
+        && d.get('src', 'none') in ['none', 'worksheet', 'seat'];
+    }
+    match /notes/{id} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validNote(request.resource.data);
+    }
+    // 교사 휴대폰 알림 주소: 서버 함수만
+    match /teacherPushTokens/{id} {
+      allow read, write: if false;
+    }
+
+    // ---------- 워드클라우드 키트 ----------
+    // 교사: 세션을 읽고(내 것만) 승인·마감·숨기기 등 일부 필드만 고친다. 세션 만들기·끝내기·지우기, 참여 신청, 코드·닉네임 문서는 서버 함수(Admin)만 쓴다.
+    // 참여자(익명): role='wcguest', wid=세션 id. 내 세션과 내 참여 문서만 읽고, 승인된 뒤 열려 있는 동안 단어를 쓴다.
+    // 단어 문서 id = {내 uid}_{0..max-1}: 칸 번호로 1인당 개수를 제한하고, 한 번 쓴 칸은 고칠 수 없다.
+    function isWcGuest(wid) { return signedIn() && claim('role', '') == 'wcguest' && claim('wid', '') == wid; }
+    function wcSession(wid) { return get(/databases/$(database)/documents/wcSessions/$(wid)).data; }
+    function wcOwner(wid) { return isTeacher() && wcSession(wid).ownerUid == request.auth.uid; }
+    function wcWordOk(wid, wordId, d) {
+      let uid = request.auth.uid;
+      let s = wcSession(wid);
+      let m = get(/databases/$(database)/documents/wcSessions/$(wid)/members/$(uid)).data;
+      return d.keys().hasOnly(['gid', 'text', 'at'])
+        && d.gid == uid
+        && d.text is string && d.text.size() >= 1 && d.text.size() <= 20
+        && d.at == request.time
+        && wordId.matches('^' + uid + '_[0-4]$')
+        && int(wordId.split('_')[1]) < s.max
+        && s.status == 'open' && request.time < s.expiresAt
+        && m.status == 'approved';
+    }
+    match /wcSessions/{wid} {
+      allow get: if wcOwner(wid) || isWcGuest(wid);
+      allow list: if isTeacher() && resource.data.ownerUid == request.auth.uid;
+      allow update: if isTeacher() && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'auto', 'hidden', 'allowed', 'merges'])
+        && request.resource.data.status in ['lobby', 'open', 'closed', 'ended']   // lobby = 입장 중(승인만 받고 아직 단어를 받지 않음)
+        && resource.data.status != 'ended'
+        && request.resource.data.hidden is list && request.resource.data.hidden.size() <= 300
+        && request.resource.data.allowed is list && request.resource.data.allowed.size() <= 300
+        && request.resource.data.merges is list && request.resource.data.merges.size() <= 300;
+      match /members/{uid} {
+        allow get: if isWcGuest(wid) && request.auth.uid == uid;
+        allow read: if wcOwner(wid);
+        allow update: if wcOwner(wid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['approved', 'rejected'];
+      }
+      match /words/{wordId} {
+        allow read: if wcOwner(wid);
+        allow create: if isWcGuest(wid) && wcWordOk(wid, wordId, request.resource.data);
+        allow update: if false;
+        allow delete: if wcOwner(wid);
+      }
+    }
+
+    // ---------- 실시간 퀴즈 키트 ----------
+    // 교사: 내 판만 읽고, 진행 상태(status·qIndex·qStart·cur·ans·auto)만 고친다. 판 만들기·끝내기(지우기)·참여 신청·코드·닉네임은 서버 함수(Admin)만 쓴다.
+    // 참여자(익명): role='qzguest', wid=판 id. 내 판·내 참여 문서·내 점수만 읽고, 승인된 뒤 "문제 진행 중"인 동안 지금 문제에 한 번만 답한다.
+    // 정답은 private/quiz(교사만)에 있고, 학생에게는 reveal 때 ans(정답 번호)만 올라간다. 점수는 교사 화면이 계산해 scores에 쓴다.
+    function isQzGuest(qid) { return signedIn() && claim('role', '') == 'qzguest' && claim('wid', '') == qid; }
+    function qzSession(qid) { return get(/databases/$(database)/documents/qzSessions/$(qid)).data; }
+    function qzOwner(qid) { return isTeacher() && qzSession(qid).ownerUid == request.auth.uid; }
+    function qzAnswerOk(qid, aid, d) {
+      let uid = request.auth.uid;
+      let s = qzSession(qid);
+      let m = get(/databases/$(database)/documents/qzSessions/$(qid)/members/$(uid)).data;
+      return d.keys().hasOnly(['gid', 'i', 'c', 'at'])
+        && d.gid == uid
+        && d.i is int && d.i == s.qIndex
+        && d.c is int && d.c >= 0 && d.c < s.cur.choices.size()
+        && d.at == request.time
+        && aid.matches('^' + uid + '_[0-9]{1,2}$') && int(aid.split('_')[1]) == d.i
+        && s.status == 'question' && request.time < s.expiresAt
+        && m.status == 'approved';
+    }
+    match /qzSessions/{qid} {
+      allow get: if qzOwner(qid) || isQzGuest(qid) || (isTeacher() && resource == null);   // 지워진 판은 없다고 답한다(교사 화면이 알아챔)
+      allow list: if isTeacher() && resource.data.ownerUid == request.auth.uid;
+      allow update: if isTeacher() && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'auto', 'qIndex', 'qStart', 'cur', 'ans'])
+        && request.resource.data.status in ['lobby', 'question', 'reveal', 'done']
+        && request.resource.data.qIndex is int && request.resource.data.qIndex >= -1 && request.resource.data.qIndex < resource.data.total
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['qStart']) || request.resource.data.qStart == request.time)
+        && (request.resource.data.cur == null || (request.resource.data.cur is map
+          && request.resource.data.cur.keys().hasOnly(['text', 'type', 'choices', 'sec'])
+          && request.resource.data.cur.choices is list && request.resource.data.cur.choices.size() >= 2 && request.resource.data.cur.choices.size() <= 4))
+        && (request.resource.data.ans == null || (request.resource.data.ans is int && request.resource.data.ans >= 0 && request.resource.data.ans <= 3));
+      match /private/{docId} {
+        allow read: if qzOwner(qid);
+      }
+      match /members/{uid} {
+        allow get: if isQzGuest(qid) && request.auth.uid == uid;
+        allow read: if qzOwner(qid);
+        allow update: if qzOwner(qid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['approved', 'rejected'];
+      }
+      match /answers/{aid} {
+        allow read: if qzOwner(qid);
+        allow create: if isQzGuest(qid) && qzAnswerOk(qid, aid, request.resource.data);
+        allow update: if false;
+        allow delete: if qzOwner(qid);
+      }
+      match /scores/{uid} {
+        allow get: if isQzGuest(qid) && request.auth.uid == uid;
+        allow read: if qzOwner(qid);
+        allow create, update: if qzOwner(qid)
+          && request.resource.data.keys().hasOnly(['score', 'rank', 'pts', 'ok', 'right', 'last'])
+          && request.resource.data.score is int && request.resource.data.score >= 0 && request.resource.data.score <= 20000
+          && request.resource.data.rank is int && request.resource.data.rank >= 1
+          && request.resource.data.pts is int && request.resource.data.pts >= 0 && request.resource.data.pts <= 1000
+          && request.resource.data.ok is bool
+          && request.resource.data.right is int && request.resource.data.right >= 0 && request.resource.data.right <= 20
+          && request.resource.data.last is int && request.resource.data.last >= 0 && request.resource.data.last <= 19;
+      }
+    }
+
+    // ---------- 키트 데이터: 교사 전용 ----------
+    match /kits/{kitId}/{rest=**} {
+      allow read, write: if isTeacher();
+    }
+
+    // ---------- 큰 기능 모듈 데이터 ----------
+    // 학생 쓰기가 필요한 기능은 이 아래에 별도 규칙 + 테스트를 추가한다.
+    // 탭과 상관없는 기능 데이터는 shared 아래에 둔다.
+    match /features/{featureId}/shared/{rest=**} {
+      allow read: if isTeacher() || isStudent();
+      allow write: if isTeacher();
+    }
+    // 탭에 넣은 큰 기능의 데이터: 기능 × 탭마다 따로. 학생은 공개 탭의 것만 읽기.
+    match /features/{featureId}/tabs/{tabId} {
+      allow read: if isTeacher() || (isStudent() && tabIsPublic(tabId));
+      allow write: if isTeacher();
+      match /{rest=**} {
+        allow read: if isTeacher() || (isStudent() && tabIsPublic(tabId));
+        allow write: if isTeacher();
+      }
+    }
+
+    // ---------- 단원평가 (18단계, STAGE18.md) ----------
+    // 오개념 사전·문항 은행(정답·루브릭 포함)·정답지 사본은 교사만. 학생은 공개된 시험의 문제·선택지 글(exams)만 읽는다.
+    // 응시(examAttempts): 학생 본인 것만, 열린 시험에만, 제출(submitted) 뒤에는 못 고친다. 시작 시각은 서버 시각으로 한 번만.
+    // 결과(examResults): 교사가 쓰고, 학생은 공개(released)된 본인 것만. 학부모는 이 컬렉션을 못 읽고, 아래 parentReports(교사가 확인해 공개한 안내문)로만 본다.
+    function examOpen(eid) {
+      let e = get(/databases/$(database)/documents/exams/$(eid)).data;
+      return e.published == true && e.get('closed', false) == false && e.get('released', false) == false
+        && (e.get('startAt', null) == null || request.time >= e.startAt)
+        && (e.get('endAt', null) == null || request.time < e.endAt)
+        && e.aud.hasAny(['all', mySid()]);
+    }
+    function validMis(d) {
+      return d.keys().hasOnly(['code', 'ccode', 'subject', 'unit', 'lesson', 'name', 'desc', 'typical', 'remedy', 'basis', 'verified', 'updatedAt'])
+        && d.code is string && d.code.size() >= 1 && d.code.size() <= 10
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+        && d.get('ccode', '') is string && d.get('ccode', '').size() <= 20
+        && d.get('lesson', '') is string && d.get('lesson', '').size() <= 160
+        && d.get('desc', '') is string && d.get('desc', '').size() <= 300
+        && d.get('typical', '') is string && d.get('typical', '').size() <= 200
+        && d.get('remedy', '') is string && d.get('remedy', '').size() <= 300
+        && d.get('basis', 'teacher') in ['teacher', 'ai']
+        && d.get('verified', false) is bool;
+    }
+    match /misconceptions/{mid} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validMis(request.resource.data);
+    }
+    // 그림(SVG 글). 화면은 <img>로만 그리고, 위험한 내용 검사는 앱(model.js checkFigure)에서 한다. 여기서는 모양·크기만.
+    function validFig(f) {
+      return f == null || (f is map && f.keys().hasOnly(['svg', 'alt', 'caption'])
+        && f.svg is string && f.svg.size() <= 20000 && f.alt is string && f.alt.size() >= 1 && f.alt.size() <= 200);
+    }
+    function validItem(d) {
+      return d.keys().hasOnly(['subject', 'grade', 'semester', 'unit', 'publisher', 'book', 'lesson', 'page', 'cid', 'cid2', 'element', 'cog', 'diff', 'read', 'points', 'prompt', 'explain', 'explainT', 'choices', 'source', 'status', 'version', 'use', 'curriculum', 'starter', 'passage', 'passageTitle', 'pgroup', 'figure', 'passageFigure', 'prev', 'createdAt', 'updatedAt'])
+        && (!('prev' in d) || d.prev is map)
+        && d.prompt is string && d.prompt.size() <= 500
+        && d.get('passage', '') is string && d.get('passage', '').size() <= 3000
+        && d.get('passageTitle', '') is string && d.get('passageTitle', '').size() <= 60
+        && d.get('pgroup', '') is string && d.get('pgroup', '').size() <= 40
+        && d.get('publisher', '') is string && d.get('publisher', '').size() <= 10
+        && d.get('book', '') is string && d.get('book', '').size() <= 20
+        && d.get('lesson', '') is string && d.get('lesson', '').size() <= 80
+        && d.get('page', '') is string && d.get('page', '').size() <= 12
+        && validFig(d.get('figure', null)) && validFig(d.get('passageFigure', null))
+        && d.choices is list && d.choices.size() >= 2 && d.choices.size() <= 6
+        && d.points is int && d.points >= 1 && d.points <= 20
+        && d.status in ['draft', 'approved', 'archived']
+        && d.get('source', 'teacher') in ['teacher', 'ai']
+        && d.get('use', 'main') in ['main', 'remedial', 'enrich']
+        && d.get('cog', 'apply') in ['know', 'apply', 'reason']
+        && d.get('diff', 'mid') in ['basic', 'low', 'mid', 'high', 'top']
+        && d.get('read', 'low') in ['low', 'mid', 'high'];
+    }
+    match /items/{iid} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validItem(request.resource.data);
+    }
+    function validExam(d) {
+      return d.keys().hasOnly(['title', 'items', 'limitMin', 'startAt', 'endAt', 'published', 'closed', 'released', 'levels', 'minPerCriterion', 'aud', 'createdAt', 'updatedAt'])
+        && (!('aud' in d) || (d.aud is list && d.aud.size() >= 1 && d.aud.size() <= 60))
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 60
+        && d.items is list && d.items.size() <= 50
+        && d.limitMin is int && d.limitMin >= 1 && d.limitMin <= 120
+        && d.published is bool && d.get('closed', false) is bool && d.get('released', false) is bool
+        && (d.get('startAt', null) == null || d.startAt is timestamp)
+        && (d.get('endAt', null) == null || d.endAt is timestamp);
+    }
+    match /exams/{eid} {
+      // 응시 대상 aud: ['all'](반 전체) 또는 학생 번호 목록. 학생 목록 조회는 where('published','==',true) + where('aud','array-contains-any',['all', 내 번호]) 필수
+      allow read: if isTeacher() || (isStudent() && resource.data.published == true && resource.data.aud.hasAny(['all', mySid()]));
+      allow create, update: if isTeacher() && validExam(request.resource.data);
+      allow delete: if isTeacher();
+    }
+    match /examKeys/{eid} {
+      allow read, write: if isTeacher();
+    }
+    match /examAttempts/{aid} {
+      function validAttempt() {
+        let d = request.resource.data;
+        return isStudent()
+          && d.sid == mySid()
+          && aid == d.eid + '_' + mySid()
+          && d.keys().hasOnly(['eid', 'sid', 'answers', 'log', 'status', 'startedAt', 'updatedAt'])   // redo는 교사만 만든다(아래 redoUpdate)
+          && d.status in ['draft', 'submitted']
+          && d.answers is map && d.answers.size() <= 50
+          && d.log is map && d.log.size() <= 50
+          && d.updatedAt == request.time
+          && examOpen(d.eid);
+      }
+      allow get: if isTeacher() || (isStudent() && aid.matches('^[A-Za-z0-9]+_' + mySid() + '$'));
+      allow list: if isTeacher() || (isStudent() && resource.data.sid == mySid());
+      allow create: if isTeacher()
+        || (validAttempt() && request.resource.data.startedAt == request.time && request.resource.data.answers.size() == 0);
+      // 다시 풀기(재응시): 교사가 제출한 학생에게 redo{ids,status:'open',answers,log,at}를 열어 주면, 학생은 그 문항의 답만 redo.answers에 쓰고(학생마다 다른 문항, 이전 묶음은 hist에 남음) redo.status를 'submitted'로 바꾼다.
+      // 원래 답·제출 상태·시작 시각과 고른 문항(ids)은 바꿀 수 없고, 마감하면 더 풀 수 없다(마감 풀기로 다시 열면 이어서 풀 수 있다).
+      function redoUpdate() {
+        let d = request.resource.data;
+        let o = resource.data;
+        return isStudent()
+          && o.sid == mySid()
+          && o.status == 'submitted'
+          && o.get('redo', null) != null
+          && o.redo.status == 'open'
+          && examOpen(o.eid)   // 마감 전에만(마감·시간 종료·결과 공개 뒤에는 못 푼다)
+          && d.keys().hasOnly(['eid', 'sid', 'answers', 'log', 'status', 'startedAt', 'updatedAt', 'redo'])
+          && d.eid == o.eid && d.sid == o.sid && d.answers == o.answers && d.log == o.log
+          && d.status == 'submitted' && d.startedAt == o.startedAt
+          && d.updatedAt == request.time
+          && d.redo.keys().hasOnly(['ids', 'status', 'answers', 'log', 'at', 'hist'])
+          && d.redo.ids == o.redo.ids && d.redo.at == o.redo.at
+          && d.redo.get('hist', []) == o.redo.get('hist', [])   // 이전에 제출한 묶음은 못 고친다
+          && d.redo.status in ['open', 'submitted']
+          && d.redo.answers is map && d.redo.answers.keys().hasOnly(o.redo.ids)
+          && d.redo.log is map && d.redo.log.keys().hasOnly(o.redo.ids);
+      }
+      allow update: if isTeacher() || redoUpdate()
+        || (validAttempt()
+            && resource.data.sid == mySid()
+            && resource.data.eid == request.resource.data.eid
+            && resource.data.status == 'draft'
+            && request.resource.data.startedAt == resource.data.startedAt);
+      allow delete: if isTeacher();
+    }
+    match /examResults/{rid} {
+      allow get, list: if isTeacher()
+        || (isStudent() && resource.data.sid == mySid() && resource.data.released == true);
+      allow write: if isTeacher();
+    }
+
+    // 보호자 단원평가 안내문(parentReports/{eid}_{sid}): 교사가 만들고 확인한 글만. 학부모는 공개(published)된 자녀 것만 읽는다(본인 점수만 있고 반 비교·순위는 없음).
+    // 학부모 목록 조회는 where('sid','==',내 sid) + where('published','==',true) 필수.
+    function validParentReport(d) {
+      return d.keys().hasOnly(['eid', 'sid', 'title', 'score', 'crit', 'good', 'more', 'tip', 'note', 'review', 'published', 'pubAt', 'updatedAt'])
+        && d.eid is string && d.sid is string
+        && d.title is string && d.title.size() <= 60
+        && d.get('score', {}) is map
+        && d.crit is list && d.crit.size() <= 12
+        && d.good is string && d.good.size() <= 400 && d.more is string && d.more.size() <= 400
+        && d.tip is string && d.tip.size() <= 400 && d.note is string && d.note.size() <= 400
+        && d.get('review', []) is list && d.get('review', []).size() <= 4
+        && d.published is bool;
+    }
+    match /parentReports/{rid} {
+      allow get: if isTeacher() || (isParentOf(claim('sid', '')) && rid.matches('^[A-Za-z0-9]+_' + claim('sid', '') + '$') && resource.data.published == true);
+      allow list: if isTeacher() || (isParentOf(claim('sid', '')) && resource.data.sid == claim('sid', '') && resource.data.published == true);
+      allow create, update: if isTeacher() && validParentReport(request.resource.data);
+      allow delete: if isTeacher();
+    }
+
+    // 학기 안내서(20단계, STAGE20.md). termReports/{term}_{sid} = 교사 초안(학부모·학생 못 읽음),
+    // termReportsPub/{term}_{sid} = 공개본(최신 1개, 과목별 이력 timeline 포함). 학부모는 공개된 자녀 것만 읽는다(목록은 sid·published 조건 필수).
+    // 공개본의 pubVer(공개 회차)는 줄어들 수 없다. 점수·퍼센트 칸은 없다.
+    function validTermReport(d) {
+      return d.keys().hasOnly(['term', 'sid', 'note', 'subs', 'top', 'pubVer', 'updatedAt', 'updatedBy'])
+        && d.term is string && d.term.matches('^[0-9]{4}-[12]$') && d.sid is string
+        && d.get('note', '') is string && d.get('note', '').size() <= 400
+        && d.subs is map && d.subs.size() <= 5
+        && d.get('top', {}) is map
+        && d.get('pubVer', 0) is int && d.get('pubVer', 0) >= 0;
+    }
+    function validTermPub(d) {
+      return d.keys().hasOnly(['term', 'sid', 'pubVer', 'pubAt', 'pubBy', 'published', 'subsPubAt', 'summaryCard', 'subs', 'top', 'note'])
+        && d.term is string && d.term.matches('^[0-9]{4}-[12]$') && d.sid is string
+        && d.pubVer is int && d.pubVer >= 0
+        && d.published is bool
+        && d.get('note', '') is string && d.get('note', '').size() <= 400
+        && d.subs is map && d.subs.size() <= 5
+        && d.get('subsPubAt', {}) is map && d.get('summaryCard', {}) is map && d.get('top', {}) is map;
+    }
+    match /termReports/{rid} {
+      allow read, delete: if isTeacher();
+      allow create, update: if isTeacher() && validTermReport(request.resource.data);
+    }
+    match /termReportsPub/{rid} {
+      allow get: if isTeacher() || (isParentOf(claim('sid', '')) && rid.matches('^[0-9]{4}-[12]_' + claim('sid', '') + '$') && resource.data.published == true);
+      allow list: if isTeacher() || (isParentOf(claim('sid', '')) && resource.data.sid == claim('sid', '') && resource.data.published == true);
+      allow create: if isTeacher() && validTermPub(request.resource.data);
+      allow update: if isTeacher() && validTermPub(request.resource.data) && request.resource.data.pubVer >= resource.data.pubVer;
+      allow delete: if isTeacher();
+    }
+
+    // ---------- AI 사용량: 서버 함수만 기록 ----------
+    match /aiUsage/{month} {
+      allow read: if isTeacher();
+      allow write: if false;
+    }
+  }
+}

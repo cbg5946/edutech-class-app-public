@@ -1,0 +1,92 @@
+# 번들러 없음: 화면 파일만 _site로 복사해 공개한다(node_modules·tests·문서는 공개하지 않는다).
+[build]
+  command = "rm -rf _site && mkdir _site && cp -r index.html class.html class.webmanifest k.html w.html q.html 404.html push-sw.js kit-sw.js manifest.webmanifest icons core features styles _site/"
+  publish = "_site"
+  # 문서·테스트만 바뀐 커밋은 운영 배포를 건너뛰어 크레딧을 아낀다(scripts/netlify-ignore.sh 참고).
+  ignore = "sh scripts/netlify-ignore.sh"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-Frame-Options = "DENY"
+    Permissions-Policy = "camera=(self), microphone=(), geolocation=()"
+
+# 학생·학부모 전용 주소(선생님 로그인 없음)
+[[redirects]]
+  from = "/class"
+  to = "/class.html"
+  status = 200
+
+# 워드클라우드 참여 주소: QR은 /w?c=123456
+[[redirects]]
+  from = "/w"
+  to = "/w.html"
+  status = 200
+
+# 실시간 퀴즈 참여 주소: QR은 /q?c=123456
+[[redirects]]
+  from = "/q"
+  to = "/q.html"
+  status = 200
+
+# 화면 코드는 배포마다 바뀌므로 캐시하지 않는다(교사가 새 버전을 바로 보게).
+[[headers]]
+  for = "/push-sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/kit-sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/class.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json"
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/class.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/class"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+# 공용 성취기준 파일: 다른 교사의 앱이 읽어 가도록 허용(학생 정보 없음)
+[[headers]]
+  for = "/features/assessment/shared/*"
+  [headers.values]
+    Access-Control-Allow-Origin = "*"
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/core/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/features/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/styles/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"

@@ -1,0 +1,30 @@
+/* 학부모 앱: 메인 앱 아이콘 + 오른쪽 위 N 표시(격자선 없음). 터치 44px 이상 */
+/* 교사 홈 바로가기(.app-grid)와 같은 간격·글꼴. 격자선 없음 */
+.papp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem .6rem; margin-bottom: 1rem; }
+.papp { position: relative; display: flex; flex-direction: column; align-items: center; gap: .4rem; padding: .3rem 0; min-height: var(--tap); color: var(--ink); text-decoration: none; background: transparent; }
+.papp:hover .papp-label { color: var(--apricot-deep); }
+.papp:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.papp-icon { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 60px; height: 60px; border-radius: var(--r-app); background: var(--olive-tint); color: var(--olive); }
+.papp:nth-child(even) .papp-icon { background: var(--apricot-tint); color: var(--apricot-deep); }
+.papp-label { font-family: var(--font-serif); font-weight: 600; font-size: .9rem; text-align: center; word-break: keep-all; }
+.papp-badge { position: absolute; top: -8px; right: -10px; border-radius: 12px; min-width: 24px; height: 24px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; background: var(--apricot); color: var(--ink); font-size: 13px; font-weight: 900; line-height: 1; border: 1px solid var(--ink); }
+.papp[hidden] { display: none; }
+.papp-badge[hidden] { display: none; }
+.side-badge[hidden] { display: none; }
+[data-theme="dark"] .papp-badge { color: #14170f; border-color: #14170f; }
+
+/* 경로 표시줄(학부모·학생 항목 화면): 홈 > 단계 > 현재 + 큰 제목. 밑줄·상자 없음, 누르는 영역 44px */
+.crumbhead { margin: 0 0 1rem; }
+.crumbs { min-width: 0; }
+.crumb-list { display: flex; flex-wrap: nowrap; align-items: center; list-style: none; margin: 0; padding: 0; min-width: 0; font-size: .9rem; white-space: nowrap; overflow: hidden; }
+.crumb-item { display: inline-flex; align-items: center; min-width: 0; flex: 0 0 auto; }
+.crumb-item + .crumb-item::before { content: '\203A'; margin: 0 .15rem; color: var(--ink-soft, #4f5540); }
+.crumb-link { display: inline-flex; align-items: center; gap: .3rem; min-height: var(--tap); padding: 0 .35rem; color: var(--ink-soft, #4f5540); text-decoration: none; background: transparent; }
+.crumb-link:hover { color: var(--apricot-deep); }
+.crumb-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.crumb-home { padding-left: 0; }
+.crumb-last { flex: 1 1 auto; min-width: 5em; }
+.crumb-here { padding: 0 .35rem; font-weight: 800; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.crumb-title { margin: 0; font-size: 1.6rem; line-height: 1.25; word-break: keep-all; }
+[data-theme="dark"] .crumb-link, [data-theme="dark"] .crumb-item + .crumb-item::before { color: #bcb9a5; }
+#layout > main > .crumbhead { max-width: 1280px; margin-inline: auto; }

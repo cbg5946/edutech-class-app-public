@@ -1,0 +1,50 @@
+# main에 병합될 때 firestore.rules가 바뀌었으면 Firebase에 자동 게시한다.
+# 필요한 GitHub Secrets: FIREBASE_SERVICE_ACCOUNT(서비스 계정 키 JSON 전체), FIREBASE_PROJECT_ID(프로젝트 ID)
+# 설정 방법은 INSTALL.md 7절. Actions 탭에서 "Run workflow"로 손으로 다시 게시할 수도 있다.
+name: Firestore 규칙 자동 게시
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - firestore.rules
+      - firebase.json
+      - .github/workflows/deploy-firestore-rules.yml
+  workflow_dispatch:
+
+concurrency:
+  group: firestore-rules
+  cancel-in-progress: false
+
+jobs:
+  deploy-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secrets 확인
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PID: ${{ secrets.FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$SA" ] || [ -z "$PID" ]; then
+            echo "::error::GitHub Secrets(FIREBASE_SERVICE_ACCOUNT, FIREBASE_PROJECT_ID)가 없습니다. INSTALL.md 7절을 보세요."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 규칙 게시
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PID: ${{ secrets.FIREBASE_PROJECT_ID }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx --yes firebase-tools@13 deploy --only firestore:rules --project "$PID" --non-interactive
+          rm -f "$RUNNER_TEMP/sa.json"

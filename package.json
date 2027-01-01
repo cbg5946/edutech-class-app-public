@@ -1,0 +1,12 @@
+{
+  "name": "edutech-class-app",
+  "private": true,
+  "type": "module",
+  "description": "서버 함수(Netlify Functions)용 의존성만 둔다. 화면은 빌드 없이 그대로 배포된다. 개발용 테스트 도구는 tests/package.json에 있다.",
+  "dependencies": {
+    "firebase-admin": "^13.6.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

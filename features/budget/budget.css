@@ -1,0 +1,40 @@
+/* 예산 화면. 토큰만 쓴다(DESIGN.md). 카드·그림자·둥근 모서리 없음 */
+.budget h1 { font-family: 'Noto Serif KR', serif; font-weight: 900; margin: 0; }
+.budget-head { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
+.budget-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); border-top: 2px solid var(--ink, #1f2417); border-bottom: 1px solid var(--ink, #1f2417); margin: .8rem 0; }
+.budget-total { padding: .7rem .8rem; border-right: 1px solid var(--hairline, #cfc8b4); }
+.budget-total:last-child { border-right: 0; }
+.budget-total.main { background: var(--apricot-tint, #f8dcc3); }
+.budget-label { display: block; font-size: .85rem; color: var(--ink-muted, #4d5240); }
+.budget-total strong { font-family: 'Noto Serif KR', serif; font-size: 1.35rem; overflow-wrap: anywhere; }
+.budget-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+@media (max-width: 900px) { .budget-grid { grid-template-columns: 1fr; } }
+.budget-table { width: 100%; border-collapse: collapse; }
+.budget-table th, .budget-table td { padding: .45rem .5rem; border-bottom: 1px solid var(--hairline, #cfc8b4); text-align: left; vertical-align: top; }
+.budget-table th { font-size: .85rem; color: var(--ink-muted, #4d5240); border-bottom: 1px solid var(--ink, #1f2417); white-space: nowrap; }
+.budget-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.budget-table .bal { font-weight: 700; }
+.budget-table tr.on td { background: var(--olive-tint, #dfe3c8); }
+.budget-pick { display: block; width: 100%; min-height: 44px; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.budget-name { display: block; font-weight: 600; }
+.budget-cat { display: block; }
+.budget-detail { border-left: 2px solid var(--ink, #1f2417); padding-left: 1rem; }
+@media (max-width: 900px) { .budget-detail { border-left: 0; padding-left: 0; border-top: 2px solid var(--ink, #1f2417); padding-top: .8rem; } }
+.budget-basis { white-space: pre-wrap; background: var(--olive-tint, #dfe3c8); padding: .5rem .7rem; margin: .5rem 0; }
+.budget-nums { display: grid; grid-template-columns: 1fr 1fr; margin: .6rem 0; }
+.budget-nums > div { padding: .4rem 0; border-bottom: 1px solid var(--hairline, #cfc8b4); }
+.budget-nums dt { font-size: .85rem; color: var(--ink-muted, #4d5240); }
+.budget-nums dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.budget-nums .main dd { color: var(--apricot-deep, #9a4a1c); font-size: 1.15rem; }
+.budget-form input { min-height: 44px; box-sizing: border-box; }
+.budget-after { color: var(--olive, #4b5a2c); font-weight: 600; min-height: 1.4em; margin: .4rem 0; }
+.budget-err { color: var(--sun, #b42318); min-height: 1.2em; margin: .3rem 0; }
+.budget-warn { background: var(--apricot-tint, #f8dcc3); color: var(--apricot-ink, #7a3814); padding: .6rem .8rem; }
+.budget-uses { list-style: none; margin: 0; padding: 0; }
+.budget-uses li { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--hairline, #cfc8b4); }
+.budget-use-act { margin-left: auto; }
+.budget-tag { display: inline-block; margin-left: .4rem; padding: 0 .4rem; font-size: .8rem; border: 1px solid var(--olive, #4b5a2c); color: var(--olive, #4b5a2c); }
+.budget-empty { padding: 2rem 0; }
+.budget-carry, .budget-ok, .budget-stray { margin: 1rem 0; }
+.calc-table input { width: 100%; min-height: 44px; box-sizing: border-box; }
+.budget-tag.over { border-color: var(--apricot-deep, #9a4a1c); color: var(--apricot-deep, #9a4a1c); font-weight: 700; }

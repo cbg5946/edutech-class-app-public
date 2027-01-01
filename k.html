@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>키트</title>
+  <!-- 휴대폰 홈 화면에 앱으로 설치(PWA). STAGE11.md -->
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#4b5a2c">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="우리 반">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;900&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <script src="core/themeboot.js"></script>
+  <script src="core/guard.js"></script>
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/design.css">
+  <script>window.__cfg = fetch('/api/config', { cache: 'no-store' }).catch(() => null);   // 설정을 코드 내려받기와 동시에 요청(core/config.js가 이어 받는다)</script>
+</head>
+<body class="kit-mode">
+  <div id="layout"><main id="app"><p class="loading">불러오는 중…</p></main></div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="errorbar" role="alert" hidden></div>
+  <script type="module" src="core/kitentry.js"></script>
+</body>
+</html>
