@@ -8,8 +8,6 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
-  # 출판사 진도표(공개 폴더가 아님)를 /api/pacing 함수가 읽도록 함수 꾸러미에 넣는다(STAGE30)
-  included_files = ["data/pacing/*.json"]
 
 [[headers]]
   for = "/*"
